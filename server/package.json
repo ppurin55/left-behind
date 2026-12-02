@@ -1,0 +1,23 @@
+{
+  "name": "left-behind-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "服薬・忘れ物支援システムのMac側サーバ",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "NODE_ENV=development node --watch src/index.js",
+    "test": "node --test test/*.test.js",
+    "fake": "node tools/fake-tray.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.19.0",
+    "ws": "^8.17.0"
+  },
+  "optionalDependencies": {
+    "@abandonware/noble": "^1.9.2-25"
+  }
+}

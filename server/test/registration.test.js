@@ -1,0 +1,63 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { setup, addItem, clock } = require('./helpers');
+
+function ready() { const s = setup(); s.put(100); return s; }
+
+test('T09 10秒以内に置けば登録できる', () => {
+  const s = ready();
+  s.registration.start({ name: '財布', code: 'WAL' });
+  clock.advance(3); s.put(185);
+  const done = s.of('register.done');
+  assert.equal(done.length, 1);
+  assert.equal(done[0].item.weight_g, 85);
+  assert.equal(s.registration.isActive(), false);
+  assert.equal(s.of('tray.event').length, 0); // 登録中の変化は matcher に渡さない
+});
+
+test('T10 置かなければ時間切れ', () => {
+  const s = ready();
+  s.registration.start({ name: '財布', code: 'WAL' });
+  clock.advance(11); s.tick();
+  assert.equal(s.of('register.failed')[0].reason, 'timeout');
+});
+
+test('T11 軽すぎる', () => {
+  const s = ready();
+  s.registration.start({ name: 'メモ', code: 'MEM' });
+  s.put(103);
+  clock.advance(11); s.tick();
+  assert.equal(s.of('register.failed')[0].reason, 'too_light');
+});
+
+test('T12 重さが減った', () => {
+  const s = ready();
+  s.registration.start({ name: '財布', code: 'WAL' });
+  s.put(70);
+  assert.equal(s.of('register.failed')[0].reason, 'decreased');
+});
+
+test('T13 登録済みの物と重さが近すぎる', () => {
+  const s = ready();
+  addItem(s, { name: '財布', code: 'WAL', weight_g: 85 });
+  s.registration.start({ name: '定期', code: 'PAS' });
+  s.put(188);
+  const f = s.of('register.failed')[0];
+  assert.equal(f.reason, 'too_close');
+  assert.match(f.message, /財布/);
+});
+
+test('T14 安定しないまま10秒', () => {
+  const s = ready();
+  s.registration.start({ name: '財布', code: 'WAL' });
+  s.report(150, false);
+  clock.advance(11); s.tick();
+  assert.equal(s.of('register.failed')[0].reason, 'unstable');
+});
+
+test('T15 登録中にもう一度 start すると busy', () => {
+  const s = ready();
+  s.registration.start({ name: '財布', code: 'WAL' });
+  assert.throws(() => s.registration.start({ name: '鍵', code: 'KEY' }), { code: 'busy' });
+});
