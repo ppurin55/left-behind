@@ -1,0 +1,1107 @@
+# 服薬・忘れ物支援システム 実装仕様書
+
+2026-12-02 · @flan
+
+## 0. この文書について
+
+[仕様書（第2版）](https://claude.ai/artifact/MHzGr6pUzEPVxqCC1AVi1v)と[コード仕様書](https://claude.ai/artifact/3xwoXPquZpbiqe2NGEenuK)をもとに、**そのままコードを書き始められる粒度**まで決めたもの。コード仕様書が「何をするか」を決めているのに対し、この文書は「どのファイルに、どの名前・引数・戻り値で、どの手順で書くか」を決める。
+
+- 値（誤差3g、30秒ごとのpingなど）と機能番号（F1〜F7）はコード仕様書と同じ。違う所は 0.1 にまとめた。
+- 実機で決める所には **【実機で確認】** と書いた。確認したらこの文書を直してからコードを直す。
+- 生成AIにコードを書かせる時は、該当する章と 2章・3章（共通の約束）を一緒に渡す。
+
+### 0.1 コード仕様書から変えた・足した所
+
+| 項目 | コード仕様書 | この文書 |
+| --- | --- | --- |
+| ルートフォルダ名 | `forgetful-tray/` | GitHubリポジトリ `left-behind/` の直下に `arduino/` `server/` を置く |
+| モジュールのつなぎ方 | 決めていない | 各coreモジュールを `createXxx(deps)` という関数で作り、`db`・`clock`・`bus`・`settings` を引数で渡す（テストで差し替えるため）。モジュール同士は `core/bus.js`（EventEmitter）のイベントでつなぐ |
+| 足したファイル | − | `core/bus.js`、`core/settings.js`、`core/timeUtil.js`、`public/home.js` `history.js` `settings.js`（画面ごとの処理。`app.js` は共通部分だけ） |
+| U177の読み方 | ライブラリ、駄目ならレジスタ | ライブラリを使わず、I2Cレジスタを直接読む（依存を減らすため）。レジスタ表は4.3 |
+| BLEの電波の読み方 | サービスデータを読む | 広告データ全体を取り出し、AD構造を自分で分解してサービスデータを探す（ArduinoBLEの版による違いを避けるため） |
+| 曜日の並び | `1111100` が月〜金 | 同じ。1文字目が月曜。JSの `getDay()` からの変換式を3.3に書いた |
+| 日をまたぐ時間帯 | 決めていない | `start > end` なら日をまたぐ（例: 22:00〜02:00）として扱う |
+| エラーコード | 一部だけ | 全部を 7.6 の表にまとめた |
+| テスト | 対象の一覧 | テストケースに番号を付けた（10章） |
+
+## 1. フォルダ構成と各ファイルの中身
+
+```
+left-behind/
+├── README.md
+├── docs/                         … 仕様書、この文書、AIとの対話履歴
+├── arduino/
+│   ├── tray/                     … 本番のスケッチ
+│   │   ├── tray.ino
+│   │   ├── config.example.h      … config.h の見本（GitHubに上げる）
+│   │   ├── config.h              … 実際の値（.gitignore で除外）
+│   │   ├── types.h               … 構造体と定数
+│   │   ├── scale.h / scale.cpp
+│   │   ├── door.h / door.cpp
+│   │   ├── link.h / link.cpp
+│   │   └── matrix.h / matrix.cpp
+│   └── door-sniff/door-sniff.ino … 扉センサーの電波を16進で出すだけの確認用
+├── server/
+│   ├── package.json
+│   ├── .env.example
+│   ├── src/
+│   │   ├── index.js
+│   │   ├── config.js
+│   │   ├── db.js
+│   │   ├── schema.sql
+│   │   ├── ws.js
+│   │   ├── doorBle.js
+│   │   ├── routes/device.js
+│   │   ├── routes/api.js
+│   │   └── core/
+│   │       ├── bus.js  clock.js  timeUtil.js  settings.js
+│   │       ├── weightTracker.js  matcher.js  registration.js
+│   │       ├── doorParser.js  exit.js  presence.js
+│   │       ├── scheduler.js  checkouts.js  alerts.js
+│   │       ├── deviceCommands.js  trayState.js
+│   ├── public/
+│   │   ├── index.html  history.html  settings.html
+│   │   ├── app.js  home.js  history.js  settings.js
+│   │   ├── style.css
+│   │   └── vendor/chart.umd.js   … Chart.js 4 を置く（CDNを使わない）
+│   ├── tools/fake-tray.js
+│   ├── data/                     … smart-tray.db（.gitignore で除外）
+│   └── test/                     … *.test.js
+└── .gitignore                    … arduino/tray/config.h、server/data/、server/.env、node_modules/
+```
+
+| ファイル | 役割（1行） |
+| --- | --- |
+| `tray.ino` | `setup()` で各部品を初期化し、`loop()` で順に呼ぶだけ。判断はしない |
+| `types.h` | `Reading`、`DoorState`、`Command` 構造体と、時間・しきい値の定数 |
+| `scale.*` | U177のI2C読み取り、1秒分の記録、安定判定、ゼロ合わせ |
+| `door.*` | BLEの受信、AD構造の分解、扉の開閉・電池・回数の解読 |
+| `link.*` | Wi-Fiの接続維持、MacへのPOST、レスポンスの解釈 |
+| `matrix.*` | LEDマトリクスに3文字を出す、点滅 |
+| `index.js` | 設定を読み、DB・bus・各モジュールを作ってつなぎ、HTTPとWSを起動し、定期処理を回す |
+| `config.js` | 環境変数を読んで定数にする |
+| `db.js` | SQLiteを開き、`schema.sql` を流し、よく使う問い合わせを関数にする |
+| `ws.js` | WebSocketの接続管理、`broadcast(type, data)` |
+| `doorBle.js` | `DOOR_SOURCE=mac` の時だけ、MacのBLEで扉センサーを受ける |
+| `routes/device.js` | `POST /api/device/report` |
+| `routes/api.js` | 画面用のREST API |
+| `core/bus.js` | モジュール間のイベント（EventEmitterを1つ作って渡す） |
+| `core/clock.js` | 現在時刻。テストでは固定できる |
+| `core/timeUtil.js` | JSTのISO文字列、`HH:MM` の比較、曜日の変換 |
+| `core/settings.js` | settingsテーブルを数値として読む（キャッシュ付き） |
+| `core/trayState.js` | 今トレイにある物の集合と、最後の報告・扉センサーの状態を持つ |
+| その他のcore | コード仕様書5章と同じ |
+
+## 2. 開発環境とバージョン
+
+| 対象 | 内容 |
+| --- | --- |
+| Arduino IDE | 2.3 以降。ボードパッケージ「Arduino UNO R4 Boards」 |
+| Arduinoライブラリ | WiFiS3（ボード付属）、ArduinoBLE 1.3 以降、ArduinoHttpClient 0.6 以降、ArduinoJson 7.x、ArduinoGraphics 1.1 以降、Arduino_LED_Matrix（ボード付属）、Wire（付属） |
+| Node.js | 20 LTS。CommonJS（`require`） |
+| npm パッケージ | `express@^4.19`、`ws@^8.17`、`better-sqlite3@^11`、`dotenv@^16`。Macで扉を受ける時だけ `@abandonware/noble@^1.9`（optionalDependencies） |
+| テスト | `node --test`（node:test と node:assert/strict） |
+| スマホ | iOS Safari 17 以降、Android Chrome 最新 |
+
+### 2.1 server/package.json
+
+```json
+{
+  "name": "left-behind-server",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "NODE_ENV=development node --watch src/index.js",
+    "test": "node --test test/",
+    "fake": "node tools/fake-tray.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.19.0",
+    "ws": "^8.17.0"
+  },
+  "optionalDependencies": {
+    "@abandonware/noble": "^1.9.2-25"
+  }
+}
+```
+
+### 2.2 server/.env.example
+
+```
+PORT=3000
+DB_PATH=./data/smart-tray.db
+DOOR_SOURCE=r4          # r4 か mac
+DOOR_ADDRESS=           # 扉センサーのMACアドレス（小文字、コロン区切り）
+NODE_ENV=development    # production にすると /api/dev/* を無効にする
+LOG_LEVEL=info          # debug にすると R4 の報告を毎回出す
+```
+
+### 2.3 arduino/tray/config.example.h
+
+```cpp
+#pragma once
+#define WIFI_SSID      "your-ssid"
+#define WIFI_PASS      "your-password"
+#define SERVER_HOST    "192.168.1.10"   // MacのIP。ルーターで固定しておく
+#define SERVER_PORT    3000
+#define DEVICE_ID      "tray-01"
+#define DOOR_ADDRESS   "aa:bb:cc:dd:ee:ff" // 扉センサー（小文字）
+#define USE_BLE        1                // 0 にすると扉を受けない（DOOR_SOURCE=mac の時）
+#define SCALE_ADDR     0x26
+```
+
+## 3. 共通の約束
+
+### 3.1 単位と形式
+
+| もの | 形式 |
+| --- | --- |
+| 重さ | g、小数1桁に丸めて保存・送信（`Math.round(x*10)/10`） |
+| 時刻（保存・送信） | JSTのISO 8601、秒まで。例 `2026-12-10T07:42:05+09:00` |
+| 時刻（設定） | `HH:MM`（24時間、0埋め） |
+| 日付 | `YYYY-MM-DD`（JST） |
+| 曜日 | 7文字の `0/1`。1文字目が月曜、7文字目が日曜 |
+| MACアドレス | 小文字、2桁0埋め、コロン区切り `0a:1b:2c:3d:4e:5f` |
+| ID | SQLiteの INTEGER PRIMARY KEY |
+| 配列の列 | JSON文字列で保存（例 `item_ids = "[3,5]"`） |
+
+### 3.2 timeUtil.js
+
+```js
+// すべて純粋関数。Date を受け取り、JST(+9h)で考える。
+iso(date)            // → '2026-12-10T07:42:05+09:00'
+dateStr(date)        // → '2026-12-10'
+hhmm(date)           // → '07:42'
+minutesOf('07:42')   // → 462
+weekdayIndex(date)   // → 0(月)〜6(日)。 (jstDate.getUTCDay() + 6) % 7
+inWindow(date, { days, start, end })
+// days[weekdayIndex] が '1' で、かつ
+//   start <= end なら start <= 今 < end
+//   start >  end なら 今 >= start または 今 < end（日をまたぐ。曜日は start 側の日で判定）
+addSeconds(date, s)  // → 新しい Date
+```
+
+JSTへの変換は `new Date(date.getTime() + 9*3600*1000)` を作って `getUTC*()` で読む（Macのタイムゾーン設定に頼らない）。
+
+### 3.3 clock.js
+
+```js
+let fixed = null;
+module.exports = {
+  now: () => (fixed ? new Date(fixed) : new Date()),
+  set: (d) => { fixed = new Date(d).getTime(); },     // テスト用
+  advance: (sec) => { fixed += sec * 1000; },          // テスト用
+  reset: () => { fixed = null; },
+};
+```
+
+`Date.now()` と `new Date()` を core の中で直接呼ばない。
+
+### 3.4 bus.js のイベント
+
+`const bus = new EventEmitter()` を1つだけ作り、全モジュールに渡す。
+
+| イベント | 中身 | 出す | 受ける |
+| --- | --- | --- | --- |
+| `report` | R4の報告（4.6のJSON）＋ `received_at` | routes/device | weightTracker、registration、trayState、exit（扉） |
+| `weight.settled` | `{ weight_g, delta_g, ts }` | weightTracker | registration（登録中）、matcher（それ以外） |
+| `tray.event` | tray_eventsの行 | matcher | checkouts、scheduler、exit、alerts |
+| `door.reading` | `{ source, open, open_count, battery, seen_ms, raw, ts }` | routes/device、doorBle | exit、trayState |
+| `door.event` | door_eventsの行 | exit | presence、checkouts |
+| `presence.changed` | `{ member_id, state, ts, door_event_id }` | presence | exit |
+| `alert.changed` | alertsの行 | alerts | deviceCommands（表示の再計算） |
+
+ws.js への送信は、各モジュールが `ws.broadcast()` を直接呼ぶのではなく、`index.js` で bus のイベントを WS のメッセージに変換する（8章）。
+
+### 3.5 モジュールの作り方（共通の形）
+
+```js
+// core/xxx.js
+function createXxx({ db, clock, bus, settings, alerts, log }) {
+  // 内部の状態はこの中の変数に持つ
+  function handleSomething(arg) { ... }
+  bus.on('some.event', handleSomething);
+  return { handleSomething, tick, _state };   // _state はテストで中を見る用
+}
+module.exports = { createXxx };
+```
+
+- `log` は `console` 互換（`info/warn/error/debug`）。
+- 例外はモジュールの中で投げてよい。bus のハンドラは index.js で `try/catch` して `log.error` する（サーバを止めない）。
+
+## 4. Arduino側
+
+### 4.1 types.h
+
+```cpp
+#pragma once
+#include <Arduino.h>
+
+// 時間（ms）
+const unsigned long SCALE_INTERVAL_MS   = 100;   // 重さを読む間隔
+const unsigned long HEARTBEAT_MS        = 2000;  // 変化がなくても送る間隔
+const unsigned long HTTP_TIMEOUT_MS     = 2000;
+const unsigned long NET_LOST_MS         = 5000;  // これだけ届かなければ NET 表示
+const unsigned long WIFI_RETRY_MS       = 10000;
+const unsigned long BLINK_MS            = 500;
+
+// 重さ
+const int   SCALE_WINDOW   = 10;      // 直近1秒 = 10回
+const float STABLE_RANGE_G = 1.0;     // 最大-最小がこれ以内なら安定
+const float SEND_DELTA_G   = 1.0;     // 安定値がこれだけ変わったらすぐ送る
+const float WEIGHT_MIN_G   = -50.0;
+const float WEIGHT_MAX_G   = 6000.0;
+
+struct Reading {          // 送る重さ
+  float weight_g;         // 安定なら安定値、不安定なら最新値
+  bool  stable;
+  bool  valid;            // 読み取り失敗なら false
+};
+
+struct DoorState {
+  bool     seen;          // 一度でも受信したか
+  bool     open;
+  bool     stuck;         // 開いたまま一定時間
+  uint8_t  battery;       // %
+  uint32_t openCount;     // 電波に回数があればその値、無ければR4が数えた値
+  unsigned long lastSeenMs;
+  char     raw[64];       // サービスデータの16進文字列
+};
+
+struct Command {          // Macからの指示
+  char matrix[4];         // 最大3文字＋終端
+  bool blink;
+  bool tare;
+};
+```
+
+### 4.2 tray.ino
+
+```cpp
+#include "config.h"
+#include "types.h"
+#include "scale.h"
+#include "door.h"
+#include "link.h"
+#include "matrix.h"
+
+Reading   reading;
+DoorState door;
+Command   cmd = {"", false, false};
+unsigned long lastScaleMs = 0, lastSendMs = 0, lastOkMs = 0;
+float lastSentStable = NAN;
+bool  doorPending = false;
+uint32_t seq = 0;
+
+void setup() {
+  Serial.begin(115200);
+  matrixBegin();
+  matrixShow("INI", false);
+  while (!scaleBegin()) { matrixShow("ERR", true); delay(1000); }
+  linkBegin();                // Wi-Fi接続（つながるまで NET）
+#if USE_BLE
+  doorBegin(DOOR_ADDRESS);
+#endif
+  matrixShow("", false);
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  if (now - lastScaleMs >= SCALE_INTERVAL_MS) {
+    lastScaleMs = now;
+    scaleSample();                       // 1回読んでリングバッファへ
+    reading = scaleCurrent();
+  }
+
+#if USE_BLE
+  if (doorPoll(door)) doorPending = true;   // 閉→開 または 回数が増えた時 true
+#endif
+
+  bool bigChange = reading.valid && reading.stable &&
+                   (isnan(lastSentStable) || fabs(reading.weight_g - lastSentStable) >= SEND_DELTA_G);
+  if (doorPending || bigChange || now - lastSendMs >= HEARTBEAT_MS) {
+    lastSendMs = now;
+    if (linkSend(++seq, now, reading, door, cmd)) {   // 成功で cmd を更新
+      lastOkMs = now;
+      doorPending = false;
+      if (reading.stable) lastSentStable = reading.weight_g;
+      if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; }
+    }
+  }
+
+  linkMaintain(now);                       // Wi-Fiが切れていれば10秒ごとにつなぎ直す
+  if (now - lastOkMs > NET_LOST_MS) matrixShow("NET", false);
+  else if (!reading.valid)          matrixShow("ERR", true);
+  else                              matrixShow(cmd.matrix, cmd.blink);
+  matrixTick(now);                         // 点滅
+}
+```
+
+`delay()` は `setup()` の中だけで使う。
+
+### 4.3 scale.h / scale.cpp（U177）
+
+```cpp
+bool    scaleBegin();          // Wire.begin()、0x26 に応答があれば true
+void    scaleSample();         // 1回読む。範囲外・失敗はバッファに入れない
+Reading scaleCurrent();        // 直近10回から安定判定した結果
+bool    scaleTare();           // ゼロ合わせ
+float   scaleReadRaw();        // 内部用：レジスタ 0x10 を float で読む
+```
+
+**U177（Unit Mini Scales）のレジスタ**【実機で確認】M5Stackの公開資料による仮の表。
+
+| レジスタ | 長さ | 内容 | 使い方 |
+| --- | --- | --- | --- |
+| 0x00 | 4 | 生のADC値（int32） | 使わない（確認用） |
+| 0x10 | 4 | 重さ g（float、リトルエンディアン） | `scaleReadRaw()` で読む |
+| 0x20 | 1 | 本体ボタン | 使わない |
+| 0x30 | 3 | 本体RGB LED | 使わない（起動時に消す） |
+| 0x50 | 1 | 1を書くとゼロ合わせ（オフセット設定） | `scaleTare()` |
+| 0x80〜0x82 | 1 | フィルタ設定 | 初期値のまま |
+
+読み方：
+
+```cpp
+float scaleReadRaw() {
+  Wire.beginTransmission(SCALE_ADDR);
+  Wire.write(0x10);
+  if (Wire.endTransmission(false) != 0) return NAN;
+  if (Wire.requestFrom(SCALE_ADDR, 4) != 4) return NAN;
+  uint8_t b[4]; for (int i = 0; i < 4; i++) b[i] = Wire.read();
+  float v; memcpy(&v, b, 4); return v;
+}
+```
+
+`scaleCurrent()` の手順：
+
+1. バッファが10個そろっていなければ `{最新値, stable=false}`。
+2. 最大−最小 ≤ `STABLE_RANGE_G` なら `stable=true`、`weight_g = 平均`。
+3. そうでなければ `stable=false`、`weight_g = 最新値`。
+4. 直近1秒に有効な値が1つも無ければ `valid=false`。
+
+校正はユニットの出荷時の値を使う。ずれる時は、まず既知の重さ（例: 500mlのペットボトル）を載せて誤差を記録し、サーバ側の設定 `scale_factor`（初期値1.0）で掛けて直す（R4は直さない）。
+
+### 4.4 door.h / door.cpp
+
+```cpp
+void doorBegin(const char* address);   // BLE.begin()、BLE.scanForAddress(address, true)
+bool doorPoll(DoorState& s);           // 受信を処理。新しい開扉なら true
+bool doorDecode(const uint8_t* sd, int len, DoorState& s); // サービスデータ → s。機種違いは false
+int  findServiceData(const uint8_t* adv, int len, uint16_t uuid, const uint8_t** out); // AD構造から探す
+```
+
+`doorPoll()` の手順：
+
+1. `BLEDevice p = BLE.available();` が無効なら false。
+2. `uint8_t adv[62]; int n = p.advertisementData(adv, sizeof adv);`（スキャン応答が別で来る場合もあるので、来たもの全部を見る）
+3. `findServiceData(adv, n, 0xFD3D, &sd)` で、AD type `0x16` かつ先頭2バイトが `3D FD` のものを探し、その後ろをサービスデータとする。
+4. `doorDecode()` で解読。前回 `open=false` → 今回 `open=true`、または `openCount` が増えたら true を返す。
+5. `lastSeenMs = millis()`、`raw` に16進で入れる。
+6. 電波に回数が無い場合、R4が「閉→開」の回数を `openCount` に数える。
+7. 5分ごとに `BLE.stopScan(); BLE.scanForAddress(...)` でスキャンをやり直す（止まってしまう対策【実機で確認】）。
+
+`doorDecode()` の仮の表はコード仕様書4章と同じ（バイト0の下位7ビット=0x64、バイト2=電池、バイト3のビット1〜2=開閉）。【実機で確認】`door-sniff` で決める。
+
+### 4.5 link.h / link.cpp
+
+```cpp
+void linkBegin();                                // WiFi.begin()。つながるまで NET を出して待つ（最大30秒、その後は loop で再試行）
+void linkMaintain(unsigned long now);            // WiFi.status() != WL_CONNECTED なら 10秒ごとに WiFi.begin()
+bool linkSend(uint32_t seq, unsigned long uptime, const Reading& r, const DoorState& d, Command& out);
+```
+
+`linkSend()` の手順：
+
+1. ArduinoJson の `JsonDocument` で 4.6 のJSONを作る。`r.valid=false` の時は `weight_g` を付けず `"stable": false`。`d.seen=false` か `USE_BLE=0` なら `door` を付けない。`seen_ms = millis() - d.lastSeenMs`。
+2. `WiFiClient wc; HttpClient http(wc, SERVER_HOST, SERVER_PORT); http.setHttpResponseTimeout(HTTP_TIMEOUT_MS);`
+3. `http.post("/api/device/report", "application/json", body);`
+4. ステータスが200でなければ false。
+5. 本文を `deserializeJson` し、`matrix`（3文字に切る、英大文字と数字と `?` 以外は捨てる）、`blink`、`tare` を `out` に入れて true。
+
+### 4.6 送るJSONと返ってくるJSON
+
+```json
+{ "device": "tray-01", "seq": 1532, "uptime_ms": 3600123,
+  "weight_g": 412.6, "stable": true,
+  "door": { "open": true, "open_count": 238, "battery": 95, "seen_ms": 400,
+            "raw": "640095020000000000" } }
+```
+
+```json
+{ "matrix": "WAL", "blink": true, "tare": false }
+```
+
+### 4.7 matrix.h / matrix.cpp
+
+```cpp
+void matrixBegin();                          // ArduinoLEDMatrix の begin()
+void matrixShow(const char* text, bool blink); // 前回と同じなら何もしない
+void matrixTick(unsigned long now);          // 点滅中は 500ms ごとに点灯/消灯
+```
+
+描画は ArduinoGraphics の `Font_4x6` を使う（4ドット×3文字＝12列でちょうど収まる）。
+
+```cpp
+matrix.beginDraw();
+matrix.clear();
+matrix.stroke(0xFFFFFFFF);
+matrix.textFont(Font_4x6);
+matrix.beginText(0, 1, 0xFFFFFF);
+matrix.print(text);
+matrix.endText();
+matrix.endDraw();
+```
+
+消す時は `matrix.clear()` だけ呼ぶ。
+
+### 4.8 door-sniff.ino（確認用）
+
+`BLE.scan(true)` で周りの全部を受け、ローカル名またはサービスデータ `0xFD3D` を持つものだけ、`アドレス, RSSI, 広告データの16進` を1行ずつシリアルに出す。扉を開け閉めしながら見て、アドレスと変わるバイトを記録する。結果は `docs/door-sensor-notes.md` に書く。
+
+## 5. サーバの起動と全体のつなぎ方（index.js）
+
+```js
+require('dotenv').config();
+const config   = require('./config');
+const clock    = require('./core/clock');
+const bus      = new (require('events'))();
+const db       = require('./db').open(config.DB_PATH);       // schema.sql を流す
+const settings = require('./core/settings').createSettings({ db });
+const log      = require('./log')(config.LOG_LEVEL);          // console をラップするだけ
+
+const deps = { db, clock, bus, settings, log };
+const alerts        = createAlerts(deps);
+const trayState     = createTrayState({ ...deps });
+const weightTracker = createWeightTracker({ ...deps, trayState });
+const registration  = createRegistration({ ...deps, trayState });
+const matcher       = createMatcher({ ...deps, trayState, registration });
+const presence      = createPresence({ ...deps, exec: execFileAsync });
+const exit          = createExit({ ...deps, alerts, trayState, presence });
+const scheduler     = createScheduler({ ...deps, alerts });
+const checkouts     = createCheckouts({ ...deps, alerts, presence });
+const deviceCmds    = createDeviceCommands({ ...deps, alerts, registration, checkouts, trayState });
+
+const app = express();
+app.use(express.json({ limit: '32kb' }));
+app.use('/api/device', require('./routes/device')({ bus, deviceCmds, clock }));
+app.use('/api',        require('./routes/api')({ ...全部 }));
+app.use(express.static(path.join(__dirname, '../public')));
+
+const server = http.createServer(app);
+const ws = require('./ws').attach(server, { path: '/ws', snapshot: () => api.buildState() });
+wireBusToWs(bus, ws);                 // 8章の対応表どおりに変換
+
+if (config.DOOR_SOURCE === 'mac') require('./doorBle').start({ bus, clock, address: config.DOOR_ADDRESS, log });
+
+setInterval(() => safe(() => { const now = clock.now();
+  scheduler.tick(now); checkouts.tick(now); alerts.tick(now); exit.tick(now);
+  trayState.tick(now); registration.tick(now); }), 1000);   // 1秒ごと。各tickの中で間隔を管理
+presence.start();                     // ping_interval_s ごとに自分で回る
+
+server.listen(config.PORT, '0.0.0.0');
+```
+
+- 定期処理は1秒ごとに全部の `tick` を呼び、30秒ごとの処理は各モジュールが前回の時刻を覚えて間引く。
+- 起動時、trayState は「最後の tray_events から今トレイにある物」を復元し、weightTracker は最初の安定値を前回値として受け入れる（差分を作らない）。
+- `SIGINT` で `db.close()` してから終了する。
+
+## 6. データベース（schema.sql）
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS members (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS phones (
+  id INTEGER PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  mac TEXT NOT NULL UNIQUE, last_ip TEXT, label TEXT,
+  last_seen_at TEXT, created_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  code TEXT NOT NULL CHECK (length(code) BETWEEN 1 AND 3),
+  weight_g REAL NOT NULL,
+  owner_member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,  -- NULL = 共用
+  return_by TEXT,                       -- 'HH:MM'、共用の物だけ
+  on_tray INTEGER NOT NULL DEFAULT 1,   -- 今トレイにあるか（trayStateと同期）
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS carry_windows (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  days TEXT NOT NULL CHECK (length(days) = 7),
+  start TEXT NOT NULL, end TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  time TEXT NOT NULL, tolerance_min INTEGER NOT NULL DEFAULT 30);
+
+CREATE TABLE IF NOT EXISTS schedule_results (
+  id INTEGER PRIMARY KEY,
+  schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','done','late','missed')),
+  taken_at TEXT, alert_id INTEGER,
+  UNIQUE (schedule_id, date));
+
+CREATE TABLE IF NOT EXISTS tray_events (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('take','return','unknown','register','tare')),
+  item_ids TEXT NOT NULL DEFAULT '[]',
+  delta_g REAL NOT NULL, weight_g REAL NOT NULL, error_g REAL,
+  member_id INTEGER);
+CREATE INDEX IF NOT EXISTS idx_tray_events_ts ON tray_events(ts);
+
+CREATE TABLE IF NOT EXISTS door_events (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('r4','mac','dev')),
+  open_count INTEGER, battery INTEGER,
+  result TEXT CHECK (result IN ('notified','no_target','arrival','outside_window')));
+CREATE INDEX IF NOT EXISTS idx_door_events_ts ON door_events(ts);
+
+CREATE TABLE IF NOT EXISTS presence_log (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('home','away')),
+  door_event_id INTEGER REFERENCES door_events(id));
+
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('exit','schedule','checkout_who','checkout_overdue','door_sensor','tray_offline')),
+  member_id INTEGER,                     -- NULL = 全員宛て
+  item_ids TEXT NOT NULL DEFAULT '[]',
+  door_event_id INTEGER, ref_id INTEGER, -- ref_id: schedule_results.id や checkouts.id
+  message TEXT NOT NULL,
+  sound INTEGER NOT NULL DEFAULT 1,      -- 音を出す種類か
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','acked','cleared')),
+  cleared_at TEXT, cleared_reason TEXT,
+  remind_count INTEGER NOT NULL DEFAULT 0, last_remind_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
+
+CREATE TABLE IF NOT EXISTS checkouts (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  taken_event_id INTEGER REFERENCES tray_events(id),
+  member_id INTEGER REFERENCES members(id),
+  state TEXT NOT NULL CHECK (state IN ('waiting','asking_all','unknown','assigned','returned')),
+  taken_at TEXT NOT NULL, assigned_at TEXT, returned_at TEXT, overdue_alerted INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+```
+
+**設定値の初期値**（`db.js` が `INSERT OR IGNORE` で入れる）：コード仕様書6章の表に、`scale_factor = 1.0` を足す。
+
+### 6.1 db.js が出す関数
+
+| 関数 | 中身 |
+| --- | --- |
+| `open(path)` | DBを開き、`schema.sql` と設定の初期値を流して `db` を返す |
+| `db.raw` | better-sqlite3 のインスタンス（自由な問い合わせ用） |
+| `db.tx(fn)` | `raw.transaction(fn)()` |
+| `db.items.active()` | active=1 の物を、carry_windows と schedules を付けて返す |
+| `db.items.get(id)`、`insert(row)`、`update(id, patch)`、`setOnTray(ids, bool)` | |
+| `db.members.all()`、`insert(name)`、`update`、`remove` | |
+| `db.phones.byMac(mac)`、`byMember(id)`、`upsert(row)`、`touch(id, ip, ts)` | |
+| `db.trayEvents.insert(row)`、`since(ts)`、`range(from, to, itemId)` | |
+| `db.doorEvents.insert(row)`、`setResult(id, r)`、`latest()` | |
+| `db.alerts.insert(row)`、`active()`、`update(id, patch)` | |
+| `db.settings.all()`、`set(key, value)` | |
+
+戻り値の JSON 列（`item_ids`、`days` 以外）は db.js で `JSON.parse` してから返す。
+
+## 7. HTTP API の詳細
+
+コード仕様書7章の一覧はそのまま。ここでは入力の検査と返り値の形を決める。
+
+### 7.1 POST /api/device/report（routes/device.js）
+
+1. 検査：`device` が文字列、`seq` が整数、`weight_g` は数（無くてもよい）、`stable` が真偽。違えば400。
+2. `weight_g` に `settings.scale_factor` を掛ける。−50〜6000g の外なら `weight_g` を消す。
+3. `bus.emit('report', { ...body, received_at: clock.now() })`
+4. `door` があれば `bus.emit('door.reading', { source: 'r4', ...door, ts })`。`raw` があれば `doorParser.checkReport(door)`。
+5. `res.json(deviceCmds.forTray(clock.now()))`。`tare` を返したら次からは返さない。
+
+報告の処理（bus のハンドラ）は同期で終わらせ、レスポンスまで 50ms 以内にする。
+
+### 7.2 入力の検査ルール
+
+| 項目 | ルール |
+| --- | --- |
+| 物の名前・家族の名前 | 1〜20文字、前後の空白を取る |
+| code | `/^[A-Z0-9]{1,3}$/`（小文字は大文字にしてから検査） |
+| days | `/^[01]{7}$/` かつ1文字以上 '1' |
+| start / end / time / return_by | `/^([01]\d|2[0-3]):[0-5]\d$/` |
+| tolerance_min | 整数 5〜180 |
+| owner_member_id / member_id | 存在する members.id か null |
+| 設定値（PATCH /api/settings） | コード仕様書6章のキーだけ。数値は0以上 |
+
+### 7.3 GET /api/state の形
+
+```json
+{
+  "now": "2026-12-10T07:42:05+09:00",
+  "me": { "member_id": 1, "phone_id": 2 },
+  "tray": { "online": true, "weight_g": 412.6, "last_report_at": "...", "items_on_tray": [3, 5] },
+  "door_sensor": { "online": true, "battery": 95, "last_seen": "...", "source": "r4" },
+  "items": [ { "id": 3, "name": "財布", "code": "WAL", "weight_g": 85.2, "owner_member_id": 1,
+               "on_tray": true, "carry_windows": [ { "days": "1111100", "start": "07:00", "end": "09:00" } ],
+               "schedules": [], "return_by": null } ],
+  "members": [ { "id": 1, "name": "flan", "presence": "home", "phones": [ { "id": 2, "label": "iPhone" } ] } ],
+  "today_schedules": [ { "schedule_id": 1, "item_id": 7, "time": "08:00", "status": "done", "taken_at": "..." } ],
+  "checkouts": [ { "id": 4, "item_id": 9, "state": "assigned", "member_id": 2, "taken_at": "..." } ],
+  "alerts": [ { "id": 12, "kind": "exit", "member_id": 1, "item_ids": [3], "message": "財布がトレイに残っています", "status": "active", "ts": "..." } ],
+  "registration": { "active": false }
+}
+```
+
+### 7.4 GET /api/me と端末の見分け方
+
+- 接続元IPは `req.socket.remoteAddress` から `::ffff:` を取ったもの。
+- `phones.last_ip` が一致するものを探す。無ければ `arp -n <ip>` でMACを引いて `phones.mac` を探し、見つかれば `last_ip` を更新する。
+- どちらも無ければ `{ member_id: null, phone_id: null }`。
+
+### 7.5 GET /api/history
+
+`from`・`to` は `YYYY-MM-DD`（省略時は今日から7日前〜今日）。返り値：
+
+```json
+{ "tray_events": [...], "door_events": [...], "presence_log": [...],
+  "missed_exits": [ { "ts": "...", "member_id": 1, "item_ids": [3] } ],
+  "schedule_results": [...] }
+```
+
+`missed_exits` は `cleared_reason = 'left_with_item_missing'` の alerts。
+
+### 7.6 エラーコード一覧
+
+| HTTP | error | message（画面に出す文） | 出る所 |
+| --- | --- | --- | --- |
+| 400 | `bad_request` | 入力が正しくありません（＋項目名） | すべて |
+| 404 | `not_found` | 見つかりません | :id 付きのすべて |
+| 409 | `busy` | ほかの物を登録中です | POST /api/items/register |
+| 409 | `tray_offline` | トレイと通信できません | register、tare |
+| 409 | `not_empty` | トレイの物をすべて下ろしてください | POST /api/tare |
+| 409 | `mac_not_found` | このスマホを見分けられません。Wi-Fiのプライベートアドレスを「固定」か「オフ」にしてください | POST /api/phones/register |
+| 409 | `mac_taken` | このスマホはほかの家族で登録されています | 同上（`force: true` で上書き） |
+| 409 | `already_cleared` | この警告はもう消えています | alerts の ack / not-leaving |
+| 409 | `name_taken` | 同じ名前の家族がいます | POST /api/members |
+| 500 | `internal` | サーバでエラーが起きました | すべて |
+
+## 8. WebSocket
+
+コード仕様書8章の type 一覧と同じ。bus から WS への変換（`index.js` の `wireBusToWs`）：
+
+| bus のイベント | WS の type |
+| --- | --- |
+| `weight.settled`、trayState の online 変化 | `tray.updated` |
+| `tray.event` | `item.event` |
+| registration の進み・結果 | `register.progress` / `register.done` / `register.failed` |
+| `door.event` | `door.opened` |
+| trayState の扉センサー状態変化 | `door.status` |
+| `presence.changed` | `presence.updated` |
+| alerts の作成・鳴らし直し・消去 | `alert.new` / `alert.remind` / `alert.cleared` |
+| checkouts の変化 | `checkout.updated` |
+| scheduler の結果 | `schedule.updated` |
+
+ws.js：
+
+```js
+attach(server, { path, snapshot })  // 接続直後に {type:'state.snapshot', data: snapshot()} を送る
+broadcast(type, data)               // 全員に JSON.stringify({type, data})
+// 30秒ごとに ping フレームを送り、pong が来ない接続は閉じる
+```
+
+## 9. coreモジュールの詳細
+
+各モジュールの「状態」「関数」「手順」。手順はコード仕様書9章と同じ内容を、変数名で書き直したもの。
+
+### 9.1 trayState.js
+
+```js
+state = {
+  lastReport: null,        // 最後の報告
+  lastReportAt: null,      // Date
+  online: false,
+  onTray: new Set(),       // item.id
+  door: { battery: null, lastSeen: null, online: false, lastOpenCount: null, lastOpen: false },
+}
+setOnTray(ids, bool)       // Set と db.items.setOnTray を同時に更新
+itemsOnTray() / itemsOffTray()   // active な物を分ける
+tick(now)                  // tray_offline_s・door_offline_s を見て online を更新し、変化したら bus に出す
+```
+
+`online` が false になったら alerts に `tray_offline`（全員宛て、sound=0）を作り、戻ったら `returned` で消す。
+
+### 9.2 weightTracker.js
+
+```js
+state = { confirmed: null, candidate: null, candidateCount: 0 }
+onReport(report)  // bus 'report'
+```
+
+1. `report.stable !== true` か `weight_g` が無ければ `candidateCount = 0` で終わる。
+2. `candidate` があり `|weight_g − candidate| ≤ stable_g` なら `candidateCount++`、`candidate = (candidate + weight_g) / 2`。そうでなければ `candidate = weight_g, candidateCount = 1`。
+3. `candidateCount < 2` なら終わる。
+4. `confirmed === null`（起動直後）なら `confirmed = candidate` で終わる。
+5. `delta = candidate − confirmed`。`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）で終わる。
+6. `confirmed = candidate`、`bus.emit('weight.settled', { weight_g: 丸め(candidate), delta_g: 丸め(delta), ts })`。
+7. `candidateCount = 0` に戻す（同じ値で何度も出さない）。
+
+### 9.3 matcher.js
+
+```js
+match(delta, candidates, tol)  // 純粋関数 → { type, items, error_g }
+onSettled({ delta_g, weight_g, ts })   // bus 'weight.settled'。registration.isActive() なら何もしない
+```
+
+`match()`：
+
+```js
+const pool = delta < 0 ? onTray : offTray;   // onSettled で選んで渡す
+const target = Math.abs(delta);
+let best = [];
+for (k of [1, 2, 3]) for (combo of combinations(pool, k)) {
+  const err = Math.abs(sum(combo.map(i => i.weight_g)) - target);
+  if (err <= tol) best.push({ combo, k, err });
+}
+if (best.length === 0) return { type: 'unknown', items: [], error_g: null };
+best.sort((a, b) => a.k - b.k || a.err - b.err);
+const top = best[0];
+const tie = best.filter(b => b.k === top.k && Math.abs(b.err - top.err) < 0.5);
+if (tie.length > 1) return { type: 'unknown', items: [], error_g: null };
+return { type: delta < 0 ? 'take' : 'return', items: top.combo, error_g: round1(top.err) };
+```
+
+`onSettled()`：結果を tray_events に保存し、take なら `trayState.setOnTray(ids, false)`、return なら true。`bus.emit('tray.event', row)`。unknown の時はトレイの一覧を変えない。
+
+物の数が20を超えると組み合わせが約1,350通りになるが、問題ない速さ（1ms未満）。
+
+### 9.4 registration.js
+
+```js
+state = { active: false, name, ownerId, code, base, deadline, lastStable, unstableSince }
+isActive()
+start({ name, owner_member_id, code })   // busy なら例外 BUSY、tray offline なら TRAY_OFFLINE
+cancel()
+onReport(report)      // 安定していない報告なら「手を離してください」を出す
+onSettled({ weight_g })
+tick(now)             // 1秒ごとに register.progress、deadline を過ぎたら失敗
+```
+
+`base` は `start()` の時点の `weightTracker` の `confirmed`。`onSettled` での判定と失敗の理由（`too_close`、`decreased`、`timeout`、`unstable`、`too_light`）はコード仕様書9.3と同じ。成功したら `db.items.insert({ ..., weight_g: diff, on_tray: 1 })`、tray_events に `type='register'` を残し、`trayState.setOnTray([id], true)`。
+
+### 9.5 doorParser.js
+
+```js
+parseServiceData(buf)            // → { model, open, stuck, battery } | null
+parseMacFromManufacturer(buf)    // → 'aa:bb:...' | null（会社ID 0x0969 の後ろ6バイト）
+checkReport(door)                // R4の解読と食い違えば log.warn
+```
+
+```js
+function parseServiceData(buf) {
+  if (!buf || buf.length < 4) return null;
+  if ((buf[0] & 0x7f) !== 0x64) return null;
+  const st = (buf[3] >> 1) & 0x03;
+  return { model: 'contact', battery: buf[2] & 0x7f, open: st !== 0, stuck: st === 3 };
+}
+```
+
+### 9.6 exit.js
+
+```js
+state = { lastOpenCount: null, lastOpen: false, lastItemAlertAt: new Map() }  // item_id → Date
+onDoorReading(r)          // bus 'door.reading'
+onPresenceChange(p)       // bus 'presence.changed'
+notLeaving(alertId, memberId)
+onTrayEvent(ev)           // 取られた物の exit 警告を item_taken で消す
+tick(now)                 // exit_expire_s を過ぎた警告を expired で消す
+decide(now, ctx)          // 純粋関数。テスト用に分けた（下）
+```
+
+**扉イベントを作るか**（`onDoorReading`）：
+
+```js
+let isNew = false;
+if (r.open_count != null) {
+  if (state.lastOpenCount != null && r.open_count > state.lastOpenCount) isNew = true;
+  state.lastOpenCount = r.open_count;          // 減った時も覚え直すだけ
+} else if (r.open && !state.lastOpen) isNew = true;
+state.lastOpen = !!r.open;
+if (!isNew) return;
+```
+
+最初の1回（`lastOpenCount` が null）は扉イベントにしない。
+
+**判定 `decide(now, ctx)`**：`ctx = { items, onTray, recentTakes, presence, recentArrivals, lastItemAlertAt, settings }` を受け取り、`{ result, targets: [{ member_id, item_ids }] }` を返す。
+
+1. `recentArrivals`（扉の前 `arrive_window_s` 秒に away→home になった人）があれば `arrival`。
+2. `cand = onTray の物 ∩ 持ち主あり ∩ carry_windows のどれかに inWindow ∩ cooldown外`。
+   持ち主ありで時間帯に入らない物しか無ければ `outside_window`、物が無ければ `no_target`。
+3. `leavers = recentTakes（扉の前 recent_take_s 秒の take）の物の持ち主（共用は除く）`。
+4. `leavers` があれば `targets = leavers それぞれに、cand のうちその人の物`（空の人は除く）。
+   無ければ `targets = cand を持ち主でまとめ、presence が away の人を除く`。
+5. `targets` が空なら `no_target`、あれば `notified`。
+
+その後 `onDoorReading` が door_events を保存し、targets ごとに `alerts.create({ kind: 'exit', ... })`、`lastItemAlertAt` を更新、`bus.emit('door.event', row)`。
+
+**扉の後に起きること**：
+
+- `onPresenceChange` で away→home が扉の後 `arrive_window_s` 秒以内なら、その扉イベントの exit 警告を `arrival` で消し、door_events.result を `arrival` にする。
+- presence が `state='away'` と `door_event_id` を付けて来たら、その人宛ての警告を `left_with_item_missing`、同じ扉イベントのほかの人宛てを `other_left` で消す。
+
+### 9.7 presence.js
+
+```js
+state = { byMember: Map(member_id → { state, lastSeen }), lastDoor: null }
+start()                    // すぐ1回と、ping_interval_s ごとに sweep()
+sweep()                    // async。全スマホへ ping → arp を読む → 状態を更新
+registerPhone(memberId, ip, label, { force })
+stateOf(memberId)          // 'home' | 'away' | 'unknown'
+onDoorEvent(ev)            // bus 'door.event'。lastDoor = ev
+```
+
+外部コマンドは引数で受けた `exec(cmd, args)` で呼ぶ（テストで差し替える）。
+
+| 処理 | コマンド | 読み方 |
+| --- | --- | --- |
+| ping | `ping -c 1 -t 1 <ip>` | 終了コード0なら応答あり |
+| arp一覧 | `arp -an` | 各行 `/\(([\d.]+)\) at ([0-9a-f:]+)/i`。`(incomplete)` は捨てる |
+| 1件 | `arp -n <ip>` | 同じ正規表現 |
+
+macOSの arp は `0:1a:2:...` のように0を省くので、各区切りを2桁に0埋めしてから比べる。
+
+状態の更新（家族ごと）：
+
+1. どれかのスマホが応答 → `lastSeen = now`。前が `away` なら `home` にして presence_log に記録し `presence.changed`。前が `unknown` なら `home` にする（記録はしない）。
+2. `home` で、`lastDoor` があり、`lastSeen < lastDoor.ts` かつ `now − lastDoor.ts ≥ away_after_s` → `away`。`door_event_id = lastDoor.id` を付けて記録し `presence.changed`。
+3. スマホが1台も無い家族は `unknown`。
+
+起動時は全員を `unknown` から始め、最初の sweep で応答した人を `home` にする。
+
+### 9.8 scheduler.js
+
+```js
+tick(now)                 // 30秒ごとに実行（前回から30秒たっていなければ何もしない）
+onTrayEvent(ev)           // take なら、その物の今日の結果を更新
+```
+
+- 今日の `schedule_results` が無い schedule に pending の行を作る（`INSERT OR IGNORE`）。
+- `onTrayEvent`（take）：その物の schedule のうち、`time ± tolerance_min` に今が入る pending を done にする。missed のものがあれば late にして警告を `item_taken` で消す。前後の時間帯が重なる時は時刻が近い方を使う。
+- `tick`：`time + tolerance_min` を過ぎた pending を missed にし、`alerts.create({ kind: 'schedule', member_id: owner（共用ならnull）, ref_id: result.id, message: '薬ケース（8:00）がまだ取られていません' })`。
+- 日付が変わったら、前の日の active な schedule 警告を `expired` で消す。
+
+### 9.9 checkouts.js
+
+状態の移り方：
+
+```
+take ─▶ waiting ──(who_timeout_s)──▶ asking_all ──(unknown_after_s)──▶ unknown
+           │                            │                                  │
+           └──────── assign ────────────┴──────────── assign ──────────────┴─▶ assigned
+waiting / asking_all / unknown / assigned ──(return)──▶ returned
+```
+
+```js
+onTrayEvent(ev)           // 共用の物の take → waiting 行を作る / return → returned
+assign(id, memberId)      // 状態に関わらず member_id を入れて assigned（returned 後の付け直しも可、状態は returned のまま）
+tick(now)                 // 時間切れの移り方、return_by を過ぎたら overdue 警告（1回だけ）
+candidates(id)            // 名前の候補。直前の扉イベントで away になった人が1人だけならその人を先頭
+```
+
+警告：waiting の時に `checkout_who`（全員、sound=0）、asking_all で同じ警告を sound=1 にして `alert.remind` を1回出す、assigned で `assigned` で消す、unknown で `expired` で消す。
+
+### 9.10 alerts.js
+
+```js
+create({ kind, member_id, item_ids, door_event_id, ref_id, message, sound })  // → row。alert.new を出す
+clear(id, reason)         // active / acked のものを cleared に。alert.cleared
+clearWhere(filter, reason) // 例: { kind: 'exit', door_event_id: 5, member_id_not: 2 }
+ack(id)                   // active → acked
+tick(now)                 // sound=1 かつ active で、last_remind_at から remind_interval_s たち、remind_count < remind_max なら alert.remind
+```
+
+同じ kind・member_id・ref_id の active な警告がすでにあれば、新しく作らずそれを返す（重複防止）。
+
+### 9.11 deviceCommands.js
+
+```js
+forTray(now)  // → { matrix, blink, tare }
+requestTare() // 次の1回だけ tare: true
+```
+
+コード仕様書9.9の優先順をそのまま上から if 文で書く。exit 警告の物が2つ以上ある時は `Math.floor(now / 2000) % codes.length` 番目の code を返す。
+
+### 9.12 doorBle.js（DOOR_SOURCE=mac の時だけ）
+
+```js
+start({ bus, clock, address, log })
+// noble.on('stateChange', s => s === 'poweredOn' && noble.startScanning([], true))
+// noble.on('discover', p => {
+//   const md = p.advertisement.manufacturerData;
+//   if (parseMacFromManufacturer(md) !== address) return;
+//   const sd = p.advertisement.serviceData.find(s => s.uuid === 'fd3d');
+//   const r = parseServiceData(sd?.data); if (!r) return;
+//   bus.emit('door.reading', { source: 'mac', open: r.open, battery: r.battery, open_count: null, ts: clock.now() });
+// })
+```
+
+`require('@abandonware/noble')` は start の中で行い、入っていなければ「npm install @abandonware/noble を実行してください」と出して終了する。
+
+## 10. 画面（public/）
+
+### 10.1 app.js（全画面で読む）
+
+```js
+export const api = (method, path, body) => fetch(path, {...}).then(r => r.ok ? r.json() : r.json().then(e => { throw e; }));
+export async function whoAmI()                  // GET /api/me。未登録なら上部に案内を出す
+export function connect(handlers)               // WSに接続。{ type: fn } を呼ぶ。切れたら3秒後に再接続し state.snapshot を待つ
+export const sound = { enable(), beep(times=3) } // AudioContext。880Hz の矩形波 0.3秒×3回、間0.2秒
+export function notify(alert, me)               // 自分宛て or 全員宛てで sound=1 なら beep() と vibrate([300,200,300])
+export function keepAwake()                     // navigator.wakeLock?.request('screen')。visibilitychange で取り直す
+export const fmt = { time(iso), date(iso), weight(g) }
+```
+
+各HTMLは `<script type="module" src="home.js">` のように画面ごとのファイルを読み、その中で app.js を import する。
+
+### 10.2 画面ごとのファイル
+
+| ファイル | 最初にすること | WSで受けて更新するもの | ボタン → API |
+| --- | --- | --- | --- |
+| home.js | `whoAmI()`、`connect()`、「通知を有効にする」ボタンを出す | すべての type。`state.snapshot` で全部描き直し、ほかは該当部分だけ | 確認 → `/api/alerts/:id/ack`、出かけない → `/api/alerts/:id/not-leaving`、名前ボタン → `/api/checkouts/:id/assign` |
+| history.js | `GET /api/history`（7日分）、Chart.js で描く | `item.event`、`door.opened` で点を足す | 期間の切り替え、「不明」の付け直し → assign |
+| settings.js | `GET /api/state`、`GET /api/settings` | `register.*`、`door.status` | 登録 → `/api/items/register`、中止、物の編集、時間帯・時刻の保存（PUT）、家族の追加、このスマホを登録 → `/api/phones/register`、ゼロ合わせ → `/api/tare` |
+
+**履歴グラフの形**：横軸は時刻（その日の0〜24時）、縦軸は物（カテゴリ軸）の散布図。取った=●、戻した=○、扉=縦の線（annotation を使わず、縦軸に「扉」の行を足して点で出す）、忘れたまま出かけた=赤い×。薬は日ごとに取った時刻の折れ線（縦軸が時刻）。
+
+## 11. テスト
+
+`test/` に `モジュール名.test.js`。時刻は `clock.set('2026-12-10T07:30:00+09:00')` で固定し、DB は `open(':memory:')`。
+
+| No | 対象 | 内容 | 期待 |
+| --- | --- | --- | --- |
+| T01 | weightTracker | 安定値 100, 100 を送る | 1回目で確定、イベントなし（起動直後） |
+| T02 | weightTracker | 100 確定後に 15, 15 | `delta_g = -85` を1回だけ出す |
+| T03 | weightTracker | 100 確定後に 102, 102 | 出さない（3g未満） |
+| T04 | weightTracker | stable=false の報告 | 何もしない |
+| T05 | matcher | 鍵30g・財布85gがトレイ、delta −85 | take [財布] |
+| T06 | matcher | delta −115 | take [鍵, 財布] |
+| T07 | matcher | 50g と 50g の物、delta −50 | unknown（同点） |
+| T08 | matcher | トレイに無い物の重さで delta − | unknown |
+| T09 | registration | start → 10秒以内に +85 で安定 | 成功、items に 85g |
+| T10 | registration | 何も置かない | timeout |
+| T11 | registration | +3g | too_light |
+| T12 | registration | −30g | decreased |
+| T13 | registration | 既存85g、新しく +88g | too_close |
+| T14 | registration | 不安定な報告のまま10秒 | unstable |
+| T15 | registration | 登録中にもう一度 start | BUSY |
+| T16 | doorParser | `64 00 95 02 …` | open=true, battery=21（0x95&0x7f） |
+| T17 | doorParser | 先頭 `0x54` | null |
+| T18 | exit | 最初の open_count を受ける | 扉イベントにしない |
+| T19 | exit | open_count 238 → 239 | 扉イベント1件 |
+| T20 | exit | open_count 239 を2回 | 2件目なし |
+| T21 | exit | 時間帯の外（平日10:00）に財布が残っている | outside_window、警告なし |
+| T22 | exit | 7:50に鍵(A)を取って10秒後に扉。A の財布と B の定期が残る | A にだけ「財布」 |
+| T23 | exit | 何も取らずに扉。A(home) の財布、B(away) の定期 | A にだけ |
+| T24 | exit | 扉の1分前に B が away→home | arrival、警告なし |
+| T25 | exit | 扉の1分後に B が away→home | この扉の警告を arrival で消す |
+| T26 | exit | A と B に警告、その後 A が away | A は left_with_item_missing、B は other_left |
+| T27 | exit | 財布で警告後、2分後にまた扉 | 財布は出さない（5分の cooldown） |
+| T28 | exit | 警告中に財布が取られる | item_taken で消える |
+| T29 | exit | 「出かけない」 | 同じ扉イベントの自分宛てが not_leaving で消える |
+| T30 | presence | 扉なしで応答が10分ない | home のまま |
+| T31 | presence | 扉の後3分応答なし | away、door_event_id 付き |
+| T32 | presence | away の人が応答 | home |
+| T33 | presence | arp の `0:1a:2:3b:4:5c` | `00:1a:02:3b:04:5c` と一致 |
+| T34 | scheduler | 8:00±30分、7:50に take | done |
+| T35 | scheduler | 8:31 になっても取られない | missed と警告 |
+| T36 | scheduler | missed の後 9:00 に take | late、警告が消える |
+| T37 | scheduler | 日付が変わる | 新しい pending、前日の警告は expired |
+| T38 | checkouts | take → 5分 → 5分 | waiting → asking_all → unknown |
+| T39 | checkouts | waiting 中に assign | assigned、警告が消える |
+| T40 | checkouts | return_by 22:00 を過ぎる | overdue 警告を1回だけ |
+| T41 | deviceCommands | 登録中と exit 警告が同時 | PUT |
+| T42 | deviceCommands | exit 警告の物が2つ | 2秒ごとに code が替わる |
+| T43 | alerts | 60秒ごとに tick を4回 | remind は3回まで |
+| T44 | timeUtil | 22:00〜02:00 で 01:00 | 時間帯の中 |
+| T45 | api | code に `wal` | `WAL` として保存 |
+| T46 | api | phones/register で arp に無い | 409 mac_not_found |
+
+API のテストは `app` を `listen(0)` で立てて `fetch` で叩く。
+
+### 11.1 tools/fake-tray.js
+
+```
+node tools/fake-tray.js [--host 127.0.0.1] [--scenario <名前>] [--speed 10]
+```
+
+R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってきた `matrix` を表示する。
+
+| シナリオ | 内容 |
+| --- | --- |
+| `idle` | 412.6g のまま |
+| `register-wallet` | 10秒後に +85g（登録の確認用。先に画面で「登録する」を押す） |
+| `leave-with-key` | 鍵 −30g → 10秒後に扉（open_count+1） |
+| `leave-empty` | 何も取らずに扉 |
+| `delivery` | 平日10:00に扉（時間帯の外） |
+| `take-medicine` | 薬ケース −20g |
+| `take-car-key` | 車のキー（共用）−45g |
+| `interactive` | キー入力で操作（t=取る、r=戻す、d=扉、q=終了） |
+
+## 12. 実装の順番とできたことの確かめ方
+
+| 期間 | 作るファイル | できたと言える状態 |
+| --- | --- | --- |
+| 12/3〜12/5 | `door-sniff.ino` | 扉を開けると1秒以内にシリアルに変化が出る。アドレスと変わるバイトを `docs/door-sensor-notes.md` に記録 |
+| 〜12/8 | `scale.*`、`matrix.*`、`types.h` | 鍵・財布・薬ケースを10回ずつ載せて、ばらつきが±3g以内。LEDに WAL と出る |
+| 〜12/10 | `link.*`、`door.*`、`tray.ino`、`index.js`（最小）、`routes/device.js`、`db.js`、`weightTracker` | Macのログに2秒ごとの報告が出る。扉を開けるとすぐ報告が来る |
+| 〜12/13 | `matcher`、`registration`、`trayState`、`exit`、`presence`、`alerts`、`deviceCommands`、テスト T01〜T33、T41〜T43 | `npm test` が通る。fake-tray の `leave-with-key` で LED に WAL が点滅 |
+| 〜12/16 | `public/` 一式、`routes/api.js`、`scheduler`、`checkouts`、テスト T34〜T40、T44〜T46 | スマホで登録して、扉を開けると自分のスマホだけが鳴る |
+| 12/17〜12/19 | 結合テスト | 11.1 のシナリオを実機で行い、結果を `docs/test-results.md` に表で残す |
+
+**Wi-FiとBLEが同時に動かなかった時**：`USE_BLE 0` で書き込み、`.env` を `DOOR_SOURCE=mac` にする。`door.*` は残しておく。
+
+## 13. 実機で決めること（この文書を直す所）
+
+| 項目 | 直す場所 |
+| --- | --- |
+| 扉センサーの電波の形式、回数のバイトの有無 | 4.4、9.5、T16〜T17 |
+| U177のレジスタ（特にゼロ合わせ） | 4.3 |
+| BLEのスキャンが止まらないか | 4.4 の手順7 |
+| 重さのばらつき（tolerance_g、stable_g） | 設定の初期値 |
+| iPhoneのpingの応答 | 9.7、away_after_s |
+| 帰宅の判定（前後3分） | 9.6、arrive_window_s |
+
+## 14. 実装して足した・変えた所（2026-12-02）
+
+実装の途中で決めたこと。上の章より、ここを正とする。
+
+| 項目 | 内容 |
+| --- | --- |
+| モジュールを作る場所 | `index.js` に全部書かず、`src/app.js` の `buildServices()`（モジュールを作ってつなぐ）と `buildApp()`（Express）に分けた。テストも同じ関数で作る |
+| 足したファイル | `src/app.js`、`src/log.js`（ログの出し分け）、`src/exec.js`（ping・arp を呼ぶ。テストでは差し替え） |
+| 重さの渡し先 | registration と matcher の振り分けは bus ではなく `weightTracker.setHandlers({ registration, matcher })` で行う（登録が終わった直後の同じ変化を matcher に渡さないため） |
+| bus のイベント | `weight.settled` などに加え、画面の描き直し用に `items.updated`・`members.updated`・`alert.changed`（WSでは `alert.updated`）を足した |
+| 画面の更新 | 画面は WS のメッセージを受けたら `GET /api/state` を取り直して全部描き直す（部分更新はしない。LAN内で軽いため） |
+| API | `GET /api/checkouts/:id/candidates`（名前の候補）を足した。`POST /api/items/register` は 202 を返す |
+| 時刻の通知 | 締め切りの後にサーバを起動した時は、その日の tray_events から done / missed を決める（起動しただけで警告を出さない） |
+| exit 警告の物の一部が取られた時 | 警告は消さず、残りの物だけの文に書き換える。全部取られたら `item_taken` で消す |
+| 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは、R4 が「閉→開」を数えた値を `open_count` として送る |
+| U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
+| テストの実行 | `node --test test/*.test.js`（Node 22 はフォルダ指定で動かないため） |
+
+**テスト**: 10章の T01〜T46 に、境界の確認を足して67件。すべて通る（`npm test`）。
+
+**まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので、初めて書き込む時にコンパイルエラーが出たら直す。特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と、U177 のレジスタ表。
