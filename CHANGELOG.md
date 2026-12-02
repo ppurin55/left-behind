@@ -8,10 +8,18 @@
 | 仕様書 第2版（現行） | [docs/spec/v2.md](docs/spec/v2.md) |
 | 仕様書 第1版 | [docs/spec/v1.md](docs/spec/v1.md) |
 | コード仕様書（第2版に対応） | [docs/code-spec.md](docs/code-spec.md) |
+| 実装仕様書 | [docs/impl-spec.md](docs/impl-spec.md) |
 | 購入部品リスト | [docs/parts-list.md](docs/parts-list.md) |
 | 作業分解図（WBS） | [docs/images/wbs.png](docs/images/wbs.png) |
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
+
+## 実装を開始（2026-12-02）
+
+- 実装仕様書（docs/impl-spec.md）を追加。コード仕様書をもとに、関数名・SQL・処理手順・テスト番号（T01〜T46）まで決めた。
+- Mac のサーバ（server/）、スマホの画面3つ（server/public/）、Arduino のスケッチ（arduino/）を追加。
+- サーバの自動テストは67件すべて通る。Arduino のスケッチはまだコンパイルを確かめていない。
+- コード仕様書からの主な変更: モジュールを差し替えられる作りにした／計量ユニット U177 はライブラリを使わずレジスタを直接読む／日をまたぐ持ち出し時間帯に対応／エラーコードを一覧にした。
 
 ## 第2版（2026-12-02 仕様発表のフィードバック後）
 
