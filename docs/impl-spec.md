@@ -1098,8 +1098,8 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 | 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは、R4 が「閉→開」を数えた値を `open_count` として送る |
 | U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
 | テストの実行 | `node --test test/*.test.js`（Node 22 はフォルダ指定で動かないため） |
+| npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）。Macで扉を受ける時だけ手で入れる。`better-sqlite3` は 12 |
 
 **テスト**: 10章の T01〜T46 に、境界の確認を足して67件。すべて通る（`npm test`）。
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので、初めて書き込む時にコンパイルエラーが出たら直す。特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と、U177 のレジスタ表。
-| npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）。Macで扉を受ける時だけ手で入れる。`better-sqlite3` は 12 |
