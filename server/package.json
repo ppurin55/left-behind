@@ -10,14 +10,13 @@
     "test": "node --test test/*.test.js",
     "fake": "node tools/fake-tray.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "better-sqlite3": "^11.0.0",
+    "better-sqlite3": "^12.4.0",
     "dotenv": "^16.4.0",
     "express": "^4.19.0",
     "ws": "^8.17.0"
-  },
-  "optionalDependencies": {
-    "@abandonware/noble": "^1.9.2-25"
   }
 }

@@ -14,6 +14,11 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## npm install が止まる問題の修正（2026-12-02）
+
+- `@abandonware/noble`（Macで扉センサーを受ける時だけ使う）を optionalDependencies から外した。ネイティブのビルドで多くのパッケージを取りに行き、`npm install` がタイムアウトしていたため。使う時だけ `npm install @abandonware/noble` で入れる。
+- `better-sqlite3` を 11 から 12 に上げた（新しい Node.js 向けのビルド済みファイルがあり、手元でのビルドが要らない）。
+
 ## 実装を開始（2026-12-02）
 
 - 実装仕様書（docs/impl-spec.md）を追加。コード仕様書をもとに、関数名・SQL・処理手順・テスト番号（T01〜T46）まで決めた。

@@ -118,13 +118,10 @@ left-behind/
     "fake": "node tools/fake-tray.js"
   },
   "dependencies": {
-    "better-sqlite3": "^11.0.0",
+    "better-sqlite3": "^12.4.0",
     "dotenv": "^16.4.0",
     "express": "^4.19.0",
     "ws": "^8.17.0"
-  },
-  "optionalDependencies": {
-    "@abandonware/noble": "^1.9.2-25"
   }
 }
 ```
@@ -1105,3 +1102,4 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 **テスト**: 10章の T01〜T46 に、境界の確認を足して67件。すべて通る（`npm test`）。
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので、初めて書き込む時にコンパイルエラーが出たら直す。特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と、U177 のレジスタ表。
+| npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）。Macで扉を受ける時だけ手で入れる。`better-sqlite3` は 12 |
