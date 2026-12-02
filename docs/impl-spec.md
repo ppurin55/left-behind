@@ -99,7 +99,7 @@ left-behind/
 | Arduino IDE | 2.3 以降。ボードパッケージ「Arduino UNO R4 Boards」 |
 | Arduinoライブラリ | WiFiS3（ボード付属）、ArduinoBLE 1.3 以降、ArduinoHttpClient 0.6 以降、ArduinoJson 7.x、ArduinoGraphics 1.1 以降、Arduino_LED_Matrix（ボード付属）、Wire（付属） |
 | Node.js | 20 LTS。CommonJS（`require`） |
-| npm パッケージ | `express@^4.19`、`ws@^8.17`、`better-sqlite3@^11`、`dotenv@^16`。Macで扉を受ける時だけ `@abandonware/noble@^1.9`（optionalDependencies） |
+| npm パッケージ | `express@^4.19`、`ws@^8.17`、`better-sqlite3@^12`、`dotenv@^16`。Macで扉を受ける時だけ `@abandonware/noble@^1.9`（使う時だけ手で入れる。14章） |
 | テスト | `node --test`（node:test と node:assert/strict） |
 | スマホ | iOS Safari 17 以降、Android Chrome 最新 |
 
