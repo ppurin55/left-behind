@@ -1,0 +1,79 @@
+// SwitchBot 開閉センサーの受信と解読（実装仕様書 4.4）
+// 【実機で確認】電波の形式は公開されている解析をもとにした仮のもの。door-sniff で確かめる。
+#include <ArduinoBLE.h>
+#include "door.h"
+
+static String target;
+static unsigned long lastScanMs = 0;
+
+static void startScan() {
+  BLE.stopScan();
+  BLE.scanForAddress(target, true);   // 同じ電波も毎回受け取る
+  lastScanMs = millis();
+}
+
+void doorBegin(const char* address) {
+  target = String(address);
+  target.toLowerCase();
+  if (!BLE.begin()) {
+    Serial.println("BLE.begin() failed");
+    return;
+  }
+  startScan();
+}
+
+// AD 構造（長さ, 種類, データ…）を順に見て、16bit UUID のサービスデータを探す
+int findServiceData(const uint8_t* adv, int len, uint16_t uuid, const uint8_t** out) {
+  int i = 0;
+  while (i < len) {
+    uint8_t l = adv[i];
+    if (l == 0 || i + 1 + l > len) break;
+    uint8_t type = adv[i + 1];
+    if (type == 0x16 && l >= 3) {
+      uint16_t u = adv[i + 2] | (adv[i + 3] << 8);
+      if (u == uuid) { *out = &adv[i + 4]; return l - 3; }
+    }
+    i += l + 1;
+  }
+  return -1;
+}
+
+bool doorDecode(const uint8_t* sd, int len, DoorState& s) {
+  if (len < 4) return false;
+  if ((sd[0] & 0x7f) != 0x64) return false;          // 0x64 = 開閉センサー
+  s.battery = sd[2] & 0x7f;
+  uint8_t st = (sd[3] >> 1) & 0x03;                  // 0=閉, 1=開, 3=開いたまま
+  s.open = st != 0;
+  s.stuck = st == 3;
+  return true;
+}
+
+bool doorPoll(DoorState& s) {
+  if (millis() - lastScanMs > BLE_RESCAN_MS) startScan();   // スキャンが止まる対策
+  BLE.poll();
+  BLEDevice p = BLE.available();
+  if (!p) return false;
+
+  uint8_t adv[62];
+  int n = p.advertisementData(adv, sizeof(adv));
+  if (n <= 0) return false;
+  const uint8_t* sd = nullptr;
+  int sdLen = findServiceData(adv, n, 0xFD3D, &sd);
+  if (sdLen < 0) return false;
+
+  bool wasOpen = s.open;
+  bool wasSeen = s.seen;
+  if (!doorDecode(sd, sdLen, s)) return false;
+  s.seen = true;
+  s.lastSeenMs = millis();
+  int k = 0;
+  for (int i = 0; i < sdLen && k < (int)sizeof(s.raw) - 2; i++) k += snprintf(s.raw + k, sizeof(s.raw) - k, "%02x", sd[i]);
+  s.raw[k] = '\0';
+
+  // 回数のバイトが分かったら、ここで s.openCount = その値; にする（実機で確認）
+  if (wasSeen && !wasOpen && s.open) {
+    s.openCount++;
+    return true;
+  }
+  return false;
+}

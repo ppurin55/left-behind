@@ -1,0 +1,6 @@
+node_modules/
+server/data/
+server/.env
+arduino/tray/config.h
+.DS_Store
+~$*

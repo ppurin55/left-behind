@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>忘れ物トレイ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div id="phone-notice"></div>
+  <div id="sound-box" class="banner info">
+    <div>警告の音を鳴らすには、最初に一度ボタンを押してください。</div>
+    <div class="actions"><button id="enable-sound" class="primary">通知を有効にする</button></div>
+  </div>
+  <div id="alerts"></div>
+
+  <section class="card">
+    <h2>トレイにある物</h2>
+    <ul class="list" id="tray"></ul>
+    <div class="status-line" id="status" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>今日の服薬・時刻の通知</h2>
+    <ul class="list" id="schedules"></ul>
+  </section>
+
+  <section class="card">
+    <h2>共用の物</h2>
+    <ul class="list" id="checkouts"></ul>
+  </section>
+
+  <section class="card">
+    <h2>家族</h2>
+    <ul class="list" id="members"></ul>
+  </section>
+
+  <p class="muted">このページを閉じている間や画面が消えている間は、音と振動で知らせられません。トレイのLEDも確認してください。</p>
+</main>
+<script type="module" src="home.js"></script>
+</body>
+</html>
