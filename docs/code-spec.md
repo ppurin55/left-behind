@@ -12,8 +12,8 @@ Dec 2, 2026 · @flan
 
 - Arduinoは「重さを測る・扉センサーの電波を中継する・Macへ送る・LEDを表示する」だけを行い、判断はしない。
 - 物の判別、外出の判定、誰に知らせるか、在宅の確認、データの保存はすべてMacのNode.jsサーバで行う。
-- スマホ画面はサーバから受け取った状態を表示するだけで、操作はREST APIで送る。音と振動はスマホだけで出す（トレイにブザーは無い）。
-- 家のWi-Fi（LAN）の中だけで動かす。インターネットには公開せず、ログインも無い。
+- スマホ画面はサーバから受け取った状態を表示するだけで、操作はREST APIで送る。音と振動はスマホだけで出す（トレイにブザーは無い）。警告はWeb Pushで通知し、ページを開いている時は画面にも出す。
+- 画面とデータは家のWi-Fi（LAN）の中だけで扱う。インターネットには公開せず、ログインも無い。外へ出るのは、MacからWeb Pushの通知サーバ（Apple・Google）へ送り出す通知だけで、外から入る接続は作らない。
 - 時刻はすべてMacの時計（日本時間）を基準にする。
 
 **第1版のコード仕様からの主な変更**
@@ -27,6 +27,7 @@ Dec 2, 2026 · @flan
 | 物の情報 | 持ち出す物かどうか | 持ち主、持ち出す時間帯（曜日と時刻）、通知の時刻（複数）を持つ |
 | 物の登録 | 登録モードで60秒待つ | 「登録する」を押して10秒以内に置く。安定を待って差分を保存。重さが近すぎる物は登録しない |
 | 画面に出す警告 | 全員に同じ警告 | 警告ごとに宛先の家族を持ち、そのスマホだけで音と振動を出す |
+| スマホへの通知 | ページを開いている時だけ（WebSocket） | Web Push（Service Worker）。ページを閉じていても、家の外でも届く。WebSocketは画面の更新に使う |
 
 **用語**
 
@@ -44,9 +45,9 @@ Dec 2, 2026 · @flan
 | 対象 | 環境・ライブラリ |
 | --- | --- |
 | Arduino | Arduino IDE 2、ボード「Arduino UNO R4 WiFi」。WiFiS3（Wi-Fi）、ArduinoBLE（扉センサーの受信）、ArduinoHttpClient（HTTP POST）、ArduinoJson 7、Arduino\_LED\_Matrix＋ArduinoGraphics（文字表示）、Wire（I2C）。計量ユニットはM5Stackが公開しているU177用ライブラリを使い、合わなければI2Cのレジスタを直接読む（3章） |
-| Mac | Node.js 20、CommonJS。express 4、ws 8、better-sqlite3 11。扉センサーをMacで受ける場合だけ @abandonware/noble を入れる（4章）。テストは node:test |
-| スマホ | Safari／Chromeの最新版。素のHTML＋JavaScript（ビルドなし）、グラフは Chart.js 4 をサーバから配信する（外部CDNに頼らない） |
-| 共通 | ポート3000。時刻はISO 8601の日本時間（例: `2026-12-10T07:42:05+09:00`）。重さはg単位の小数1桁 |
+| Mac | Node.js 20、CommonJS。express 4、ws 8、better-sqlite3 12、web-push 3（Web Pushの送信）。扉センサーをMacで受ける場合だけ @abandonware/noble を入れる（4章）。テストは node:test |
+| スマホ | Safari／Chromeの最新版（iPhoneはiOS 16.4以降で、ページをホーム画面に追加して開く）。素のHTML＋JavaScript（ビルドなし）、グラフは Chart.js 4 をサーバから配信する（外部CDNに頼らない） |
+| 共通 | 画面はHTTPSのポート3443（mkcertで作った証明書）、R4からの報告だけHTTPのポート3000。時刻はISO 8601の日本時間（例: `2026-12-10T07:42:05+09:00`）。重さはg単位の小数1桁 |
 
 ```
 forgetful-tray/
@@ -61,7 +62,7 @@ forgetful-tray/
 │   ├── package.json
 │   ├── src/
 │   │   ├── index.js        … 起動。Express・WebSocket・定期処理をつなぐ
-│   │   ├── config.js       … 環境変数（PORT、DB_PATH、DOOR_SOURCE=r4|mac、DOOR_ADDRESS）
+│   │   ├── config.js       … 環境変数（PORT、HTTPS_PORT、CERT_PATH、KEY_PATH、DB_PATH、DOOR_SOURCE=r4|mac、DOOR_ADDRESS、VAPID_SUBJECT）
 │   │   ├── db.js           … SQLiteの接続、テーブル作成、設定値の読み書き
 │   │   ├── ws.js           … WebSocketの接続管理と送信
 │   │   ├── routes/device.js … R4からのPOSTを受ける
@@ -75,16 +76,22 @@ forgetful-tray/
 │   │   ├── core/scheduler.js     … 時刻の通知
 │   │   ├── core/checkouts.js     … 共用の物の持ち出し
 │   │   ├── core/alerts.js        … 警告の作成・再通知・消去
+│   │   ├── core/push.js          … Web Pushの購読の管理と送信（web-push、VAPID鍵）
 │   │   ├── core/deviceCommands.js … LEDに出す内容の決定
 │   │   ├── core/clock.js         … 現在時刻（テストで差し替える）
 │   │   └── doorBle.js      … DOOR_SOURCE=mac の時だけ使うMacのBLE受信
 │   ├── public/             … index.html（ホーム）、history.html、settings.html、app.js、style.css、chart.umd.js
+│   │   ├── sw.js           … Service Worker。push を受けて通知を出し、押されたらページを開く
+│   │   ├── manifest.webmanifest … ホーム画面に追加するための情報（名前、アイコン、display: standalone）
+│   │   └── icons/          … 通知とホーム画面のアイコン
+│   ├── certs/              … mkcertで作ったHTTPS用の証明書と鍵（GitHubに上げない）
+│   ├── data/               … smart-tray.db と vapid.json（VAPID鍵。GitHubに上げない）
 │   ├── tools/fake-tray.js  … R4の代わりに重さと扉イベントを送る試験用スクリプト
 │   └── test/               … 各coreモジュールのテスト
 └── docs/                   … 仕様書へのリンク、AIとの対話履歴
 ```
 
-第1版のコード仕様から、`departure.js` を `exit.js` に置き換え、`doorParser.js`・`presence.js`・`doorBle.js` を足した。人感センサーとブザーの処理は無い。
+第1版のコード仕様から、`departure.js` を `exit.js` に置き換え、`doorParser.js`・`presence.js`・`doorBle.js` を足した。人感センサーとブザーの処理は無い。Web Pushのために core/push.js、public/sw.js、public/manifest.webmanifest を足した（9.10、10章）。
 
 ## 3. Arduino側
 
@@ -206,6 +213,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | alerts | `create(alert)`、`clear(id, reason)`、`tick(now)`（再通知） | 各判定から |
 | deviceCommands | `forTray(now)` → `{ matrix, blink, tare }` | R4への応答ごと |
 | clock | `now()` | どこでも。テストでは固定の時刻を返す |
+| push | subscribe(memberId, subscription, userAgent)、unsubscribe(endpoint)、sendForAlert(alert)、sendTest(memberId) | スマホが通知を許可した時、警告の作成と再通知の時、設定画面のテストボタン |
 
 どのモジュールも `require('./clock')` で時刻を取り、`Date.now()` を直接呼ばない（テストで時刻を進められるようにするため）。
 
@@ -227,6 +235,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | alerts | id, ts, kind, member\_id, item\_ids, door\_event\_id, message, status, cleared\_at, cleared\_reason, remind\_count | 警告。`member_id` がNULLなら全員宛て |
 | checkouts | id, item\_id, taken\_event\_id, member\_id, state, taken\_at, assigned\_at, returned\_at | 共用の物の持ち出し |
 | settings | key, value | 設定値（下の表） |
+| push\_subscriptions | id, member\_id, endpoint, p256dh, auth, user\_agent, created\_at, last\_ok\_at, fail\_count | Web Pushの宛先。endpoint は重複させない（UNIQUE）。送信が404・410で返ったら行を消す |
 
 **alerts.kind と status**
 
@@ -255,6 +264,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | door\_offline\_s | 3600 | 扉センサーの電波がこの秒数無ければ通信できない |
 | battery\_low | 20 | 扉センサーの電池（%）がこれ以下で知らせる |
 | door\_address | （空） | 扉センサーのMACアドレス |
+| push\_ttl\_s | 600 | Web Pushの有効期限（秒）。スマホの電源が切れていても、この時間内に入れば届く |
 
 ## 7. HTTP API
 
@@ -276,6 +286,10 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | POST /api/phones/register | `{ member_id, label }` → 接続元IPからarpでMACアドレスを引いて登録。引けなければ409 `mac_not_found` |
 | DELETE /api/phones/:id | スマホの登録を外す |
 | GET /api/me | → `{ member_id, phone_id }`。接続元のスマホが登録済みならその家族、未登録なら両方null |
+| GET /api/push/key | → { publicKey }。購読に使うVAPIDの公開鍵 |
+| POST /api/push/subscribe | { member\_id, subscription } → 保存した購読。subscription はブラウザの PushSubscription.toJSON() の中身 |
+| DELETE /api/push/subscribe | { endpoint } → 購読を消す |
+| POST /api/push/test | { member\_id } → { sent }。その家族の全スマホにテスト通知を送る |
 
 **物と設定**
 
@@ -323,7 +337,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | checkout.updated | `{ id, item_id, state, member_id }` | 共用の物の状態が変わった時 |
 | schedule.updated | `{ schedule_id, date, status }` | 服薬の結果が変わった時 |
 
-画面からサーバへはWebSocketで送らず、操作はすべてREST APIで行う。接続が切れたら画面は3秒後に繋ぎ直し、`state.snapshot` で状態を取り直す。
+画面からサーバへはWebSocketで送らず、操作はすべてREST APIで行う。接続が切れたら画面は3秒後に繋ぎ直し、`state.snapshot` で状態を取り直す。WebSocketは開いている画面の表示を更新するためのもので、スマホへの通知は Web Push（9.10）で送る。ページを開いている時は両方が届くが、ビープ音はWebSocket側でだけ鳴らし、Service Worker は通知を出すだけにする（音が二重にならない）。
 
 ## 9. 判定アルゴリズム
 
@@ -419,22 +433,32 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | 7 | 扉センサーと通信できない・電池が少ない | DR? / BAT | false |
 | 8 | どれでもない | （空、消灯） | false |
 
+### 9.10 Web Pushの通知（push）
+
+- 起動時に data/vapid.json を読む。無ければ web-push の generateVAPIDKeys() で作って保存する。
+- 宛先: 警告の member\_id の家族のスマホすべて。member\_id がNULL（全員宛て）なら登録されている全部の購読。
+- 送る時: alerts が警告を作った時（alert.new）と再通知の時（alert.remind）。音を出さない種類（tray\_offline など）は silent の通知にする。left\_with\_item\_missing で消えた警告は、宛先の人に「○○を忘れて出かけました」を追加で送る。
+- 中身: { title, body, alert\_id, kind, url }。TTL は push\_ttl\_s、urgency は high。tag を alert\_id にして、再通知は同じ通知を置き換える。
+- 結果: 成功なら last\_ok\_at を更新。404・410ならその購読を消す。それ以外の失敗は fail\_count を増やしてログに出し、警告そのものは止めない。
+- Service Worker（sw.js）: push を受けたら必ず showNotification() で通知を出す（iPhoneは通知を出さない push を許さない）。通知を押したら開いているページに切り替えるか、url を開く。
+- 外から入る接続は作らない。通知サーバへはMacから送り出すだけで、通知を押して開くページは家のWi-Fiにいる時だけ表示できる。
+
 ## 10. 画面ごとの動作
 
-どの画面も最初に `GET /api/me` で自分が誰かを調べ、WebSocketにつなぐ。スマホが未登録なら上部に「このスマホを登録してください」と設定画面へのリンクを出す。
+どの画面も最初に `GET /api/me` で自分が誰かを調べ、WebSocketにつなぎ、sw.js を登録する。スマホが未登録なら上部に「このスマホを登録してください」と設定画面へのリンクを出す。iPhoneでホーム画面から開いていない時（standalone でない時）は「ホーム画面に追加すると通知が届きます」と出す。
 
 | 画面 | ファイル | 動作 |
 | --- | --- | --- |
 | ホーム | index.html | トレイにある物、今日の服薬（done / late / missed）、共用の物を誰が持っているか、家族の在宅・外出、トレイと扉センサーの通信状態を出す。active な警告は上部に出し、自分宛ての exit 警告には「確認」「出かけない」、checkout\_who には家族の名前ボタンを付ける |
 | 履歴グラフ | history.html | 物ごとに取った・戻した時刻を横軸が時刻の点で出す（Chart.js の散布図）。扉の開閉、出かけた・帰った人、忘れたまま出かけた記録を同じ時間軸に重ねる。薬は取った時刻の推移を日ごとの折れ線で出す。共用の物の「不明」をここで付け直せる |
-| 登録・設定 | settings.html | 物の登録（名前、持ち主、略号、10秒のカウントダウン）、物ごとの持ち主・持ち出す時間帯・通知の時刻・戻す時刻、家族の追加、「このスマホを○○さんのものにする」、扉センサーのアドレス・電池残量・最後に受信した時刻、トレイのゼロ合わせ |
+| 登録・設定 | settings.html | 物の登録（名前、持ち主、略号、10秒のカウントダウン）、物ごとの持ち主・持ち出す時間帯・通知の時刻・戻す時刻、家族の追加、「このスマホを○○さんのものにする」、「通知を有効にする」（通知の許可を求め、購読をサーバに送る）とテスト通知、扉センサーのアドレス・電池残量・最後に受信した時刻、トレイのゼロ合わせ |
 
 **音と振動（app.js）**
 
 - ブラウザは操作の前に音を出せないので、ページを開いたら「通知を有効にする」ボタンを出し、押された時に Web Audio の AudioContext を作っておく。
 - 自分宛て（または全員宛て）の `alert.new` と `alert.remind` で、ビープ音を0.3秒×3回鳴らし、`navigator.vibrate([300, 200, 300])` を呼ぶ（iPhoneは振動しないので音と画面だけ）。
 - 画面が消えないように Screen Wake Lock API が使えれば使う（使えなければ何もしない）。
-- ページを閉じていると通知は届かない。画面にもそのことを小さく書いておく。
+- ページを閉じていても、画面が消えていても、家の外でも、警告は Web Push の通知で届く（音と振動はスマホの通知の設定に従う）。
 
 ## 11. エラー処理
 
@@ -453,6 +477,9 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | 同じMACアドレスが別の家族で登録済み | phones の重複 | 409。上書きするかを画面で聞く |
 | SQLiteの書き込み失敗 | 例外 | ログに出して500。サーバは止めない |
 | サーバが落ちた | — | `npm start` を launchd かターミナルで再起動。再起動後はDBから状態を戻し、最初の安定値を前回値とする |
+| Web Pushの購読が無効になった | 通知サーバが404・410を返す | その購読を消す。スマホで設定画面を開くと購読し直す |
+| Web Pushの送信に失敗する | 通知サーバのその他のエラー、Macがインターネットにつながらない | fail\_count を増やしてログに出す。画面とLEDの警告はそのまま出す |
+| スマホが証明書を信用しない | HTTPSのページが開けない | mkcertのルート証明書をスマホに入れて信頼する（README の手順） |
 
 ## 12. テスト、実装の順番、残る課題
 
@@ -469,6 +496,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 | scheduler | done / missed / late と日付の切り替え |
 | checkouts | waiting → asking\_all → unknown、assigned、returned、期限切れ |
 | deviceCommands | 9.9の優先順 |
+| push | 宛先の選び方（本人・全員）、404・410で購読を消す、再通知で同じ tag、silent の種類（web-push の送信は差し替える） |
 
 **実機なしの確認**: `node tools/fake-tray.js` で、R4の代わりに重さの報告と扉イベントを送る（例: `--scenario leave-with-key` は「鍵を取る→10秒後に扉が開く」）。
 
@@ -478,7 +506,7 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 2. 〜12/8: scale.cpp と matrix.cpp。重さのばらつきを測って `tolerance_g` を決める。
 3. 〜12/10: link.cpp と door.cpp、`routes/device.js`、weightTracker。
 4. 〜12/13: matcher、registration、exit、presence、alerts、deviceCommands とテスト。
-5. 〜12/16: 画面3つ、scheduler、checkouts。
+5. 〜12/16: 画面3つ、scheduler、checkouts、Web Push（push.js、sw.js、HTTPS）。
 6. 12/17〜12/19: 自宅の玄関で結合テスト（何も取らずに出る、鍵だけ取って出る、家族が帰宅する、宅配を受け取る）。
 
 **残る課題**（実機で決める）
@@ -487,4 +515,4 @@ SwitchBotはこの電波の形式を公式には公開していない。以下�
 - R4でWi-FiとBLEを同時に使えるか。駄目ならMacで受けるが、Macを玄関の近くに置けるか。
 - iPhoneが画面を消している間ずっとpingに答えないと、扉の後3分で「出かけた」と誤って記録される。家にいる時の応答の仕方を記録し、必要なら「扉の前の10分に一度も応答していないスマホは出かけた人にしない」などの条件を足す。
 - 帰宅の判定（扉の前後3分）は仮のルール。
-- ページを閉じたスマホには通知が届かない。LEDで補う。
+- iPhoneでWeb Pushが届くまでの時間と、集中モードや低電力モードの時に遅れないか。遅れる時はLEDで補う。

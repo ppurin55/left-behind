@@ -23,6 +23,7 @@
 | 日をまたぐ時間帯 | 決めていない | `start > end` なら日をまたぐ（例: 22:00〜02:00）として扱う |
 | エラーコード | 一部だけ | 全部を 7.6 の表にまとめた |
 | テスト | 対象の一覧 | テストケースに番号を付けた（10章） |
+| スマホへの通知 | Web Push（9.10） | `core/push.js` と `public/sw.js` の関数・送る中身・購読の保存の仕方を決めた（9.13、10.3）。画面はHTTPS（2.4） |
 
 ## 1. フォルダ構成と各ファイルの中身
 
@@ -59,15 +60,20 @@ left-behind/
 │   │       ├── doorParser.js  exit.js  presence.js
 │   │       ├── scheduler.js  checkouts.js  alerts.js
 │   │       ├── deviceCommands.js  trayState.js
+│   │       └── push.js           … Web Pushの購読と送信
 │   ├── public/
 │   │   ├── index.html  history.html  settings.html
 │   │   ├── app.js  home.js  history.js  settings.js
 │   │   ├── style.css
+│   │   ├── sw.js                 … Service Worker（通知を出す。ルートに置く）
+│   │   ├── manifest.webmanifest  … ホーム画面に追加するための情報
+│   │   ├── icons/icon-192.png  icon-512.png
 │   │   └── vendor/chart.umd.js   … Chart.js 4 を置く（CDNを使わない）
 │   ├── tools/fake-tray.js
-│   ├── data/                     … smart-tray.db（.gitignore で除外）
+│   ├── certs/                    … mkcert で作る cert.pem・key.pem（.gitignore で除外）
+│   ├── data/                     … smart-tray.db、vapid.json（.gitignore で除外）
 │   └── test/                     … *.test.js
-└── .gitignore                    … arduino/tray/config.h、server/data/、server/.env、node_modules/
+└── .gitignore                    … arduino/tray/config.h、server/data/、server/certs/、server/.env、node_modules/
 ```
 
 | ファイル | 役割（1行） |
@@ -90,6 +96,9 @@ left-behind/
 | `core/timeUtil.js` | JSTのISO文字列、`HH:MM` の比較、曜日の変換 |
 | `core/settings.js` | settingsテーブルを数値として読む（キャッシュ付き） |
 | `core/trayState.js` | 今トレイにある物の集合と、最後の報告・扉センサーの状態を持つ |
+| `core/push.js` | VAPID鍵の読み込み、購読の保存と削除、警告を Web Push で送る |
+| `public/sw.js` | push を受けて通知を出し、通知が押されたらページを開く |
+| `public/manifest.webmanifest` | 名前・アイコン・`display: standalone`。iPhoneでホーム画面に追加するのに要る |
 | その他のcore | コード仕様書5章と同じ |
 
 ## 2. 開発環境とバージョン
@@ -99,9 +108,10 @@ left-behind/
 | Arduino IDE | 2.3 以降。ボードパッケージ「Arduino UNO R4 Boards」 |
 | Arduinoライブラリ | WiFiS3（ボード付属）、ArduinoBLE 1.3 以降、ArduinoHttpClient 0.6 以降、ArduinoJson 7.x、ArduinoGraphics 1.1 以降、Arduino_LED_Matrix（ボード付属）、Wire（付属） |
 | Node.js | 20 LTS。CommonJS（`require`） |
-| npm パッケージ | `express@^4.19`、`ws@^8.17`、`better-sqlite3@^12`、`dotenv@^16`。Macで扉を受ける時だけ `@abandonware/noble@^1.9`（使う時だけ手で入れる。14章） |
+| npm パッケージ | `express@^4.19`、`ws@^8.17`、`better-sqlite3@^12`、`dotenv@^16`、`web-push@^3.6`（Web Push）。Macで扉を受ける時だけ `@abandonware/noble@^1.9`（使う時だけ手で入れる。14章） |
 | テスト | `node --test`（node:test と node:assert/strict） |
-| スマホ | iOS Safari 17 以降、Android Chrome 最新 |
+| スマホ | iOS Safari 17 以降（Web Push は iOS 16.4 以降で、ホーム画面に追加したページだけ）、Android Chrome 最新 |
+| 証明書 | mkcert（`brew install mkcert`）。画面を HTTPS で出すため（2.4） |
 
 ### 2.1 server/package.json
 
@@ -121,6 +131,7 @@ left-behind/
     "better-sqlite3": "^12.4.0",
     "dotenv": "^16.4.0",
     "express": "^4.19.0",
+    "web-push": "^3.6.7",
     "ws": "^8.17.0"
   }
 }
@@ -129,8 +140,12 @@ left-behind/
 ### 2.2 server/.env.example
 
 ```
-PORT=3000
+PORT=3000               # HTTP。R4 の POST /api/device/report だけに使う
+HTTPS_PORT=3443         # HTTPS。スマホの画面・API・WebSocket
+CERT_PATH=./certs/cert.pem
+KEY_PATH=./certs/key.pem
 DB_PATH=./data/smart-tray.db
+VAPID_SUBJECT=mailto:you@example.com   # 通知サーバに伝える連絡先（自分のアドレスに変える）
 DOOR_SOURCE=r4          # r4 か mac
 DOOR_ADDRESS=           # 扉センサーのMACアドレス（小文字、コロン区切り）
 NODE_ENV=development    # production にすると /api/dev/* を無効にする
@@ -150,6 +165,17 @@ LOG_LEVEL=info          # debug にすると R4 の報告を毎回出す
 #define USE_BLE        1                // 0 にすると扉を受けない（DOOR_SOURCE=mac の時）
 #define SCALE_ADDR     0x26
 ```
+
+### 2.4 HTTPS の証明書（mkcert）
+
+Service Worker と Web Push は HTTPS のページでしか使えない。家の中だけで使うので、自分で作った証明書を使う。
+
+1. Macで `mkcert -install`（Mac に自分用の認証局を作る）。
+2. `cd server && mkdir -p certs && mkcert -cert-file certs/cert.pem -key-file certs/key.pem 192.168.1.3 localhost`（MacのIPは自分のものに変える。ルーターで固定しておく）。
+3. `mkcert -CAROOT` で出るフォルダの `rootCA.pem` をスマホに送って入れる。iPhone は「設定 → 一般 → VPNとデバイス管理」でプロファイルを入れ、「設定 → 一般 → 情報 → 証明書信頼設定」でオンにする。Android は「設定 → セキュリティ → 証明書をインストール」。
+4. スマホで `https://192.168.1.3:3443/` を開く。iPhone は共有ボタンから「ホーム画面に追加」し、ホーム画面のアイコンから開いて設定画面の「通知を有効にする」を押す。
+
+証明書が無い時、サーバは HTTP の 3000番だけで起動し、ログに「certs が無いので Web Push は使えません」と出す（画面は今までどおり使える）。
 
 ## 3. 共通の約束
 
@@ -483,6 +509,7 @@ const exit          = createExit({ ...deps, alerts, trayState, presence });
 const scheduler     = createScheduler({ ...deps, alerts });
 const checkouts     = createCheckouts({ ...deps, alerts, presence });
 const deviceCmds    = createDeviceCommands({ ...deps, alerts, registration, checkouts, trayState });
+const push          = createPush({ ...deps, webpush: require('web-push'), vapidPath: path.join(dataDir, 'vapid.json'), subject: config.VAPID_SUBJECT });
 
 const app = express();
 app.use(express.json({ limit: '32kb' }));
@@ -490,9 +517,11 @@ app.use('/api/device', require('./routes/device')({ bus, deviceCmds, clock }));
 app.use('/api',        require('./routes/api')({ ...全部 }));
 app.use(express.static(path.join(__dirname, '../public')));
 
-const server = http.createServer(app);
-const ws = require('./ws').attach(server, { path: '/ws', snapshot: () => api.buildState() });
+const server = http.createServer(app);                       // R4 用（3000）
+const secure = haveCerts() ? https.createServer({ cert, key }, app) : null;  // 画面用（3443）
+const ws = require('./ws').attach(secure || server, { path: '/ws', snapshot: () => api.buildState() });
 wireBusToWs(bus, ws);                 // 8章の対応表どおりに変換
+wireBusToPush(bus, push);             // alert.new / alert.remind / alert.cleared → push（9.13）
 
 if (config.DOOR_SOURCE === 'mac') require('./doorBle').start({ bus, clock, address: config.DOOR_ADDRESS, log });
 
@@ -502,7 +531,10 @@ setInterval(() => safe(() => { const now = clock.now();
 presence.start();                     // ping_interval_s ごとに自分で回る
 
 server.listen(config.PORT, '0.0.0.0');
+secure?.listen(config.HTTPS_PORT, '0.0.0.0');
 ```
+
+- HTTP の 3000番でも画面は出すが、スマホには HTTPS の 3443番を案内する（HTTP では通知を有効にできない）。
 
 - 定期処理は1秒ごとに全部の `tick` を呼び、30秒ごとの処理は各モジュールが前回の時刻を覚えて間引く。
 - 起動時、trayState は「最後の tray_events から今トレイにある物」を復元し、weightTracker は最初の安定値を前回値として受け入れる（差分を作らない）。
@@ -596,9 +628,19 @@ CREATE TABLE IF NOT EXISTS checkouts (
   taken_at TEXT NOT NULL, assigned_at TEXT, returned_at TEXT, overdue_alerted INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY,
+  member_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL, last_ok_at TEXT,
+  fail_count INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
 ```
 
-**設定値の初期値**（`db.js` が `INSERT OR IGNORE` で入れる）：コード仕様書6章の表に、`scale_factor = 1.0` を足す。
+**設定値の初期値**（`db.js` が `INSERT OR IGNORE` で入れる）：コード仕様書6章の表に、`scale_factor = 1.0` を足す（`push_ttl_s = 600` はコード仕様書の表にある）。
 
 ### 6.1 db.js が出す関数
 
@@ -615,6 +657,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 | `db.doorEvents.insert(row)`、`setResult(id, r)`、`latest()` | |
 | `db.alerts.insert(row)`、`active()`、`update(id, patch)` | |
 | `db.settings.all()`、`set(key, value)` | |
+| `db.push.upsert({ member_id, endpoint, p256dh, auth, user_agent })`、`forMember(id)`、`all()`、`removeEndpoint(endpoint)`、`ok(id, ts)`、`fail(id)` | endpoint が同じなら member_id と鍵を書き換える |
 
 戻り値の JSON 列（`item_ids`、`days` 以外）は db.js で `JSON.parse` してから返す。
 
@@ -694,6 +737,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 | 409 | `mac_taken` | このスマホはほかの家族で登録されています | 同上（`force: true` で上書き） |
 | 409 | `already_cleared` | この警告はもう消えています | alerts の ack / not-leaving |
 | 409 | `name_taken` | 同じ名前の家族がいます | POST /api/members |
+| 400 | `bad_subscription` | 通知の登録に失敗しました。もう一度押してください | POST /api/push/subscribe |
+| 409 | `push_unavailable` | このサーバでは通知を使えません（HTTPSの準備を確認してください） | /api/push/*（証明書や VAPID 鍵が無い時） |
 | 500 | `internal` | サーバでエラーが起きました | すべて |
 
 ## 8. WebSocket
@@ -711,6 +756,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 | alerts の作成・鳴らし直し・消去 | `alert.new` / `alert.remind` / `alert.cleared` |
 | checkouts の変化 | `checkout.updated` |
 | scheduler の結果 | `schedule.updated` |
+
+WS は開いている画面の描き直しのためのもので、通知は Web Push（9.13）が受け持つ。ページを開いている時は両方届くので、ビープ音は WS の `alert.new` / `alert.remind` でだけ鳴らし、sw.js は通知を出すだけにする。
 
 ws.js：
 
@@ -957,6 +1004,37 @@ start({ bus, clock, address, log })
 
 `require('@abandonware/noble')` は start の中で行い、入っていなければ「npm install @abandonware/noble を実行してください」と出して終了する。
 
+### 9.13 push.js（Web Push）
+
+```js
+createPush({ db, clock, bus, settings, log, webpush, vapidPath, subject })
+publicKey()                               // VAPID の公開鍵（GET /api/push/key で返す）
+subscribe(memberId, sub, userAgent)       // sub = PushSubscription.toJSON()。endpoint・keys.p256dh・keys.auth が無ければ bad_subscription
+unsubscribe(endpoint)
+sendForAlert(alert, { remind = false })   // 宛先を選んで送る → { sent, removed, failed }
+sendLeftBehind(alert)                     // left_with_item_missing で消えた時の「○○を忘れて出かけました」
+sendTest(memberId)                        // 「テスト通知です」
+```
+
+**手順**
+
+1. 作る時に `vapidPath` を読む。無ければ `webpush.generateVAPIDKeys()` で作って保存する（パーミッション 600）。`webpush.setVapidDetails(subject, publicKey, privateKey)`。
+2. 宛先: `alert.member_id` があれば `db.push.forMember(member_id)`、NULL なら `db.push.all()`。
+3. 中身（JSON）: `{ title: 'トレイ', body: alert.message, alert_id, kind, url: '/', silent: !alert.sound, remind }`。
+4. `webpush.sendNotification(sub, JSON.stringify(payload), { TTL: settings.get('push_ttl_s'), urgency: 'high', topic: 'alert-' + alert_id })`。宛先ごとに `Promise.allSettled` で同時に送る。
+5. 結果: 成功 → `db.push.ok(id, now)`。`statusCode` が 404 か 410 → `db.push.removeEndpoint(endpoint)`。それ以外 → `db.push.fail(id)` と `log.warn`。失敗しても例外は外に出さない（警告や画面は止めない）。
+
+**bus とのつなぎ方**（`wireBusToPush`）: `alert.new` → `sendForAlert(alert)`、`alert.remind` → `sendForAlert(alert, { remind: true })`、`alert.cleared` の reason が `left_with_item_missing` → `sendLeftBehind(alert)`。
+
+**API**（routes/api.js に足す）
+
+| メソッドとパス | 本文 → 返り値 |
+| --- | --- |
+| `GET /api/push/key` | → `{ publicKey }` |
+| `POST /api/push/subscribe` | `{ member_id, subscription }` → `{ id }`。member_id が無ければ接続元のスマホ（7.4）の家族 |
+| `DELETE /api/push/subscribe` | `{ endpoint }` → `{ ok: true }` |
+| `POST /api/push/test` | `{ member_id }` → `{ sent }` |
+
 ## 10. 画面（public/）
 
 ### 10.1 app.js（全画面で読む）
@@ -969,7 +1047,13 @@ export const sound = { enable(), beep(times=3) } // AudioContext。880Hz の矩�
 export function notify(alert, me)               // 自分宛て or 全員宛てで sound=1 なら beep() と vibrate([300,200,300])
 export function keepAwake()                     // navigator.wakeLock?.request('screen')。visibilitychange で取り直す
 export const fmt = { time(iso), date(iso), weight(g) }
+export async function registerSW()              // navigator.serviceWorker.register('/sw.js', { scope: '/' })
+export async function enablePush(memberId)      // Notification.requestPermission() → pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+                                                // → POST /api/push/subscribe。押された時（ユーザの操作の中）だけ呼ぶ
+export function isStandalone()                  // matchMedia('(display-mode: standalone)').matches || navigator.standalone
 ```
+
+iPhone で `isStandalone()` が false の時は、上部に「ホーム画面に追加すると通知が届きます」と出す。
 
 各HTMLは `<script type="module" src="home.js">` のように画面ごとのファイルを読み、その中で app.js を import する。
 
@@ -979,7 +1063,25 @@ export const fmt = { time(iso), date(iso), weight(g) }
 | --- | --- | --- | --- |
 | home.js | `whoAmI()`、`connect()`、「通知を有効にする」ボタンを出す | すべての type。`state.snapshot` で全部描き直し、ほかは該当部分だけ | 確認 → `/api/alerts/:id/ack`、出かけない → `/api/alerts/:id/not-leaving`、名前ボタン → `/api/checkouts/:id/assign` |
 | history.js | `GET /api/history`（7日分）、Chart.js で描く | `item.event`、`door.opened` で点を足す | 期間の切り替え、「不明」の付け直し → assign |
-| settings.js | `GET /api/state`、`GET /api/settings` | `register.*`、`door.status` | 登録 → `/api/items/register`、中止、物の編集、時間帯・時刻の保存（PUT）、家族の追加、このスマホを登録 → `/api/phones/register`、ゼロ合わせ → `/api/tare` |
+| settings.js | `GET /api/state`、`GET /api/settings` | `register.*`、`door.status` | 登録 → `/api/items/register`、中止、物の編集、時間帯・時刻の保存（PUT）、家族の追加、このスマホを登録 → `/api/phones/register`、通知を有効にする → `enablePush()`、テスト通知 → `/api/push/test`、ゼロ合わせ → `/api/tare` |
+
+### 10.3 sw.js と manifest.webmanifest
+
+```js
+// sw.js
+self.addEventListener('push', e => {
+  const d = e.data ? e.data.json() : { title: 'トレイ', body: '' };
+  e.waitUntil(self.registration.showNotification(d.title, {
+    body: d.body, tag: d.alert_id ? 'alert-' + d.alert_id : undefined, renotify: !!d.remind,
+    silent: !!d.silent, icon: '/icons/icon-192.png', data: { url: d.url || '/' } }));
+});  // iPhone は通知を出さない push を続けると購読を止めるので、必ず showNotification する
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(ws => ws[0] ? ws[0].focus() : clients.openWindow(e.notification.data.url)));
+});
+```
+
+manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ", "start_url": "/", "display": "standalone", "icons": [192, 512 の png] }`。各HTMLの `<head>` に `<link rel="manifest">` と `<link rel="apple-touch-icon">` を入れる。
 
 **履歴グラフの形**：横軸は時刻（その日の0〜24時）、縦軸は物（カテゴリ軸）の散布図。取った=●、戻した=○、扉=縦の線（annotation を使わず、縦軸に「扉」の行を足して点で出す）、忘れたまま出かけた=赤い×。薬は日ごとに取った時刻の折れ線（縦軸が時刻）。
 
@@ -1035,6 +1137,14 @@ export const fmt = { time(iso), date(iso), weight(g) }
 | T44 | timeUtil | 22:00〜02:00 で 01:00 | 時間帯の中 |
 | T45 | api | code に `wal` | `WAL` として保存 |
 | T46 | api | phones/register で arp に無い | 409 mac_not_found |
+| T47 | push | A 宛ての警告。A に2台、B に1台の購読 | A の2台にだけ送る |
+| T48 | push | member_id が NULL の警告 | 全部の購読に送る |
+| T49 | push | 送信が 410 を返す | その購読が消える |
+| T50 | push | 送信が 500 を返す | fail_count が1増え、例外は出ない |
+| T51 | push | 同じ endpoint で2回 subscribe | 1行のまま、member_id が書き換わる |
+| T52 | push | left_with_item_missing で警告が消える | 「財布を忘れて出かけました」を1回送る |
+
+push のテストは `webpush` を差し替えた偽物（送った中身を配列に貯め、指定した statusCode で失敗する）で行う。
 
 API のテストは `app` を `listen(0)` で立てて `fetch` で叩く。
 
@@ -1065,7 +1175,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 | 〜12/8 | `scale.*`、`matrix.*`、`types.h` | 鍵・財布・薬ケースを10回ずつ載せて、ばらつきが±3g以内。LEDに WAL と出る |
 | 〜12/10 | `link.*`、`door.*`、`tray.ino`、`index.js`（最小）、`routes/device.js`、`db.js`、`weightTracker` | Macのログに2秒ごとの報告が出る。扉を開けるとすぐ報告が来る |
 | 〜12/13 | `matcher`、`registration`、`trayState`、`exit`、`presence`、`alerts`、`deviceCommands`、テスト T01〜T33、T41〜T43 | `npm test` が通る。fake-tray の `leave-with-key` で LED に WAL が点滅 |
-| 〜12/16 | `public/` 一式、`routes/api.js`、`scheduler`、`checkouts`、テスト T34〜T40、T44〜T46 | スマホで登録して、扉を開けると自分のスマホだけが鳴る |
+| 〜12/16 | `public/` 一式（`sw.js`、`manifest.webmanifest` を含む）、`routes/api.js`、`scheduler`、`checkouts`、`push`、HTTPS（2.4）、テスト T34〜T40、T44〜T52 | スマホで登録して、ページを閉じた状態で扉を開けると、自分のスマホにだけ通知が届く |
 | 12/17〜12/19 | 結合テスト | 11.1 のシナリオを実機で行い、結果を `docs/test-results.md` に表で残す |
 
 **Wi-FiとBLEが同時に動かなかった時**：`USE_BLE 0` で書き込み、`.env` を `DOOR_SOURCE=mac` にする。`door.*` は残しておく。
@@ -1080,6 +1190,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 | 重さのばらつき（tolerance_g、stable_g） | 設定の初期値 |
 | iPhoneのpingの応答 | 9.7、away_after_s |
 | 帰宅の判定（前後3分） | 9.6、arrive_window_s |
+| iPhoneでWeb Pushが届くまでの時間、集中モード・低電力モードでの遅れ | 9.13、push_ttl_s |
 
 ## 14. 実装して足した・変えた所（2026-12-02）
 
@@ -1098,6 +1209,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 | 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは、R4 が「閉→開」を数えた値を `open_count` として送る |
 | U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
 | テストの実行 | `node --test test/*.test.js`（Node 22 はフォルダ指定で動かないため） |
+| 通知（仕様変更） | 通知を Web Push に変えた（2.4、9.13、10.3、T47〜T52）。**コードはまだ直していない**。今のコードは WebSocket で開いている画面にだけ知らせる |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）。Macで扉を受ける時だけ手で入れる。`better-sqlite3` は 12 |
 
 **テスト**: 10章の T01〜T46 に、境界の確認を足して67件。すべて通る（`npm test`）。

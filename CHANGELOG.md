@@ -14,6 +14,14 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## 通知をWeb Pushに変更（2026-12-02）
+
+- スマホへの通知を、ページを開いている時だけ届くWebSocketから **Web Push** に変えた。ページを閉じていても、画面が消えていても、家の外でも届く。出かけた後に忘れ物が残っていれば「財布を忘れて出かけました」をもう一度送る。
+- 画面とデータは今までどおり家のWi-Fi（LAN）の中だけ。ルーターのポート開放もしない。外へ出るのは、MacからApple・Googleの通知サーバへ送り出す通知だけ。
+- そのため画面をHTTPS（mkcertで作った証明書、ポート3443）で出す。R4からの報告はHTTPの3000番のまま。iPhoneは iOS 16.4 以降で、ページをホーム画面に追加して使う。
+- 仕様書第2版・コード仕様書・実装仕様書を変更した（push.js、sw.js、manifest、push_subscriptions テーブル、/api/push/*、テスト T47〜T52）。**コードはまだ直していない**。
+- 文書の図（システム構成など）はまだ直していない。
+
 ## npm install が止まる問題の修正（2026-12-02）
 
 - `@abandonware/noble`（Macで扉センサーを受ける時だけ使う）を optionalDependencies から外した。ネイティブのビルドで多くのパッケージを取りに行き、`npm install` がタイムアウトしていたため。使う時だけ `npm install @abandonware/noble` で入れる。
