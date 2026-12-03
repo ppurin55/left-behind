@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>登録・設定 | 忘れ物トレイ</title>
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="トレイ">
 </head>
 <body>
 <main>
@@ -37,6 +42,14 @@
       <button type="submit">追加</button>
     </form>
     <div id="this-phone" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card" id="push">
+    <h2>スマホへの通知</h2>
+    <div id="push-notice"></div>
+    <p id="push-status" class="muted">確認しています…</p>
+    <div class="row"><button id="push-enable" class="primary">通知を有効にする</button><button id="push-test">テスト通知を送る</button></div>
+    <p class="sub muted">ページを閉じていても、画面が消えていても、家の外でも警告が届きます。音と振動はスマホの通知の設定に従います。</p>
   </section>
 
   <section class="card">

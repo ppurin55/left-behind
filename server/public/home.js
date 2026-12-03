@@ -1,10 +1,22 @@
 // ホーム画面（実装仕様書 10.2）
-import { api, connect, sound, keepAwake, header, fmt, esc, toast, phoneNotice, memberName, itemName } from './app.js';
+import { api, connect, sound, keepAwake, header, fmt, esc, toast, phoneNotice, memberName, itemName, registerSW, pushSupport, enablePush, pushNotice } from './app.js';
 
 header('index.html');
 const $ = (id) => document.getElementById(id);
 
-$('enable-sound').onclick = async () => { await sound.enable(); keepAwake(); $('sound-box').classList.add('hidden'); };
+registerSW();
+pushNotice($('push-notice'));
+
+$('enable-sound').onclick = async () => {
+  await sound.enable(); keepAwake();
+  $('sound-box').classList.add('hidden');
+  if (!pushSupport().ok) return;
+  try {
+    await enablePush(conn.state && conn.state.me ? conn.state.me.member_id : null);
+    toast('通知を有効にしました');
+  } catch (err) { toast(err.message || '通知を有効にできませんでした', 5000); }
+  pushNotice($('push-notice'));
+};
 
 const STATUS = { done: ['済', 'ok'], late: ['遅れ', 'late'], missed: ['まだ', 'warn'], pending: ['予定', ''] };
 const CO_STATE = { waiting: '誰が持っているか未選択', asking_all: '誰が持っているか未選択', unknown: '持ち出した人: 不明', assigned: '', returned: '戻した' };

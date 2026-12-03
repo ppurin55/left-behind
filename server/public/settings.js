@@ -1,5 +1,5 @@
 // 登録・設定画面（実装仕様書 10.2）
-import { api, connect, header, fmt, esc, toast } from './app.js';
+import { api, connect, header, fmt, esc, toast, registerSW, pushSupport, pushSubscribed, enablePush, pushNotice, pushReasonText } from './app.js';
 
 header('settings.html');
 const $ = (id) => document.getElementById(id);
@@ -175,3 +175,36 @@ const conn = connect(render, {
 });
 loadSettings().catch(() => {});
 if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 300);
+
+// ---- スマホへの通知 ----
+async function renderPush() {
+  pushNotice($('push-notice'));
+  const sup = pushSupport();
+  let st = { available: false, subscriptions: 0, member_id: null };
+  try { st = await api('GET', '/api/push/status'); } catch { /* 古いサーバ */ }
+  const here = await pushSubscribed().catch(() => false);
+  let text;
+  if (!st.available) text = 'このサーバでは通知を使えません（HTTPSの準備を確認してください）';
+  else if (!sup.ok) text = pushReasonText(sup.reason);
+  else if (here) text = `このスマホは通知を受け取ります${st.member_id ? `（この家族の通知先: ${st.subscriptions}台）` : '（家族に登録すると自分宛ての警告も届きます）'}`;
+  else text = 'まだ通知を有効にしていません';
+  $('push-status').textContent = text;
+  $('push-enable').disabled = !st.available || !sup.ok;
+  $('push-enable').textContent = here ? '通知を登録し直す' : '通知を有効にする';
+  $('push-test').disabled = !here || !st.member_id;
+}
+registerSW().then(renderPush);
+$('push-enable').onclick = async () => {
+  try {
+    await enablePush(conn.state && conn.state.me ? conn.state.me.member_id : null);
+    toast('通知を有効にしました');
+  } catch (err) { toast(err.message || '通知を有効にできませんでした', 5000); }
+  renderPush();
+};
+$('push-test').onclick = async () => {
+  try {
+    const r = await api('POST', '/api/push/test', {});
+    toast(r.sent ? `${r.sent}台に送りました` : '送れませんでした。もう一度「通知を登録し直す」を押してください', 4000);
+  } catch (err) { toast(err.message || '送れませんでした', 4000); }
+  renderPush();
+};

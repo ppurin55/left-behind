@@ -14,6 +14,13 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## Web Push を実装（2026-12-03）
+
+- サーバに `core/push.js`（購読の保存と送信）、`push_subscriptions` テーブル、`/api/push/*`、HTTPS（3443番）を足した。R4 は今までどおり HTTP の 3000番に送る。
+- 画面に `sw.js`（Service Worker）、`manifest.webmanifest`、アイコン、設定画面の「スマホへの通知」（有効にする・テスト通知）を足した。
+- 自動テストは78件すべて通る（T47〜T52 を追加）。暗号化した通知を手元の受信サーバに送り、復号して中身が正しいことも確かめた。iPhone・Android の実機ではまだ試していない。
+- README に mkcert で証明書を作る手順と、スマホの準備を書いた。
+
 ## 通知をWeb Pushに変更（2026-12-02）
 
 - スマホへの通知を、ページを開いている時だけ届くWebSocketから **Web Push** に変えた。ページを閉じていても、画面が消えていても、家の外でも届く。出かけた後に忘れ物が残っていれば「財布を忘れて出かけました」をもう一度送る。

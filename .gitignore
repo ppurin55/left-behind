@@ -4,3 +4,4 @@ server/.env
 arduino/tray/config.h
 .DS_Store
 ~$*
+server/certs/

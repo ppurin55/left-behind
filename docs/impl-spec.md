@@ -1209,9 +1209,12 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し、返ってき
 | 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは、R4 が「閉→開」を数えた値を `open_count` として送る |
 | U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
 | テストの実行 | `node --test test/*.test.js`（Node 22 はフォルダ指定で動かないため） |
-| 通知（仕様変更） | 通知を Web Push に変えた（2.4、9.13、10.3、T47〜T52）。**コードはまだ直していない**。今のコードは WebSocket で開いている画面にだけ知らせる |
+| 通知（Web Push） | 2.4、9.13、10.3 のとおり実装した（2026-12-03）。`buildServices({ webpush })` で web-push を差し替えられる（テストは偽物、`null` で通知なし）。HTTPS と HTTP の両方に WebSocket をつなぐ |
+| 通知の API | `GET /api/push/status`（`{ available, member_id, subscriptions }`。設定画面の表示用）を足した。`POST /api/push/test` は家族に登録していないスマホからは 400 |
+| 通知を有効にする場所 | 設定画面の「スマホへの通知」（有効にする・テスト通知）と、ホームの「通知を有効にする」（音の許可と一緒に購読もする） |
+| 忘れたまま出かけた時の通知 | 押すと履歴グラフ（`/history.html`）を開く |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）。Macで扉を受ける時だけ手で入れる。`better-sqlite3` は 12 |
 
-**テスト**: 10章の T01〜T46 に、境界の確認を足して67件。すべて通る（`npm test`）。
+**テスト**: 10章の T01〜T52 に、境界の確認を足して78件。すべて通る（`npm test`）。
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので、初めて書き込む時にコンパイルエラーが出たら直す。特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と、U177 のレジスタ表。
