@@ -5,12 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>忘れ物トレイ</title>
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="トレイ">
 </head>
 <body>
 <main>
   <div id="phone-notice"></div>
+  <div id="push-notice"></div>
   <div id="sound-box" class="banner info">
-    <div>警告の音を鳴らすには、最初に一度ボタンを押してください。</div>
+    <div>警告を通知と音で受け取るには、ボタンを押してください（ページを開くたびに一度）。</div>
     <div class="actions"><button id="enable-sound" class="primary">通知を有効にする</button></div>
   </div>
   <div id="alerts"></div>

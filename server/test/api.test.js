@@ -77,3 +77,26 @@ test('時間帯と時刻の設定、開発用の扉', async () => {
     assert.equal(h.body.door_events.length, 1);
   } finally { await close(); }
 });
+
+test('Web Push の API: 鍵、購読、テスト通知、購読の削除', async () => {
+  const { s, call, close } = await server();
+  try {
+    let r = await call('GET', '/api/push/key');
+    assert.deepEqual(r.body, { publicKey: 'BPUBLICKEY' });
+    const a = addMember(s, 'A');
+    const subscription = { endpoint: 'https://push.example.com/x', keys: { p256dh: 'p', auth: 'a' } };
+    r = await call('POST', '/api/push/subscribe', { member_id: a.id, subscription });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.member_id, a.id);
+    r = await call('POST', '/api/push/subscribe', { member_id: a.id, subscription: { endpoint: 'nope' } });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, 'bad_subscription');
+    r = await call('POST', '/api/push/test', { member_id: a.id });
+    assert.deepEqual(r.body, { sent: 1, removed: 0, failed: 0 });
+    assert.equal(s.webpush.sent[0].payload.kind, 'test');
+    r = await call('POST', '/api/push/test', {});
+    assert.equal(r.status, 400); // 未登録のスマホからは送らない
+    r = await call('DELETE', '/api/push/subscribe', { endpoint: subscription.endpoint });
+    assert.equal(s.db.push.all().length, 0);
+  } finally { await close(); }
+});

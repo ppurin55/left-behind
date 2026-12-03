@@ -3,6 +3,21 @@ const clock = require('../src/core/clock');
 const { buildServices } = require('../src/app');
 
 /** 固定の時刻と、差し替えた ping/arp でサービス一式を作る */
+/** web-push の偽物。送った中身を sent に貯め、fail[endpoint] の statusCode で失敗する */
+function fakeWebpush() {
+  const w = {
+    sent: [], fail: {}, vapid: null,
+    setVapidDetails: (subject, pub, priv) => { w.vapid = { subject, pub, priv }; },
+    generateVAPIDKeys: () => ({ publicKey: 'BPUBLICKEY', privateKey: 'PRIVATE' }),
+    sendNotification: async (sub, body, opts) => {
+      const code = w.fail[sub.endpoint];
+      if (code) { const e = new Error('push failed'); e.statusCode = code; throw e; }
+      w.sent.push({ endpoint: sub.endpoint, payload: JSON.parse(body), opts });
+    },
+  };
+  return w;
+}
+
 function setup(at = '2026-12-10T07:30:00+09:00') {
   clock.set(at);
   const net = { up: new Set(), macs: new Map() }; // ip → mac
@@ -17,7 +32,9 @@ function setup(at = '2026-12-10T07:30:00+09:00') {
     }
     return { code: 1, stdout: '' };
   };
-  const s = buildServices({ clock, exec });
+  const webpush = fakeWebpush();
+  const s = buildServices({ clock, exec, webpush });
+  s.webpush = webpush;
   const events = [];
   const origEmit = s.bus.emit.bind(s.bus);
   s.bus.emit = (t, d) => { events.push({ t, d }); return origEmit(t, d); };
@@ -45,4 +62,4 @@ function addItem(s, { name, code, weight_g, owner = null, onTray = true, windows
 }
 const WEEKDAY_MORNING = { days: '1111100', start: '07:00', end: '09:00' };
 
-module.exports = { setup, addMember, addItem, WEEKDAY_MORNING, clock };
+module.exports = { fakeWebpush, setup, addMember, addItem, WEEKDAY_MORNING, clock };

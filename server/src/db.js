@@ -168,6 +168,22 @@ function open(file = ':memory:') {
       recent: (since) => q("SELECT * FROM checkouts WHERE state != 'returned' OR returned_at >= ? ORDER BY id").all(since),
     },
 
+    push: {
+      all: () => q('SELECT * FROM push_subscriptions ORDER BY id').all(),
+      forMember: (id) => q('SELECT * FROM push_subscriptions WHERE member_id = ? ORDER BY id').all(id),
+      byEndpoint: (ep) => q('SELECT * FROM push_subscriptions WHERE endpoint = ?').get(ep),
+      upsert: ({ member_id, endpoint, p256dh, auth, user_agent, ts }) => {
+        q(`INSERT INTO push_subscriptions(member_id, endpoint, p256dh, auth, user_agent, created_at)
+           VALUES (@member_id, @endpoint, @p256dh, @auth, @user_agent, @ts)
+           ON CONFLICT(endpoint) DO UPDATE SET member_id = excluded.member_id, p256dh = excluded.p256dh,
+             auth = excluded.auth, user_agent = excluded.user_agent, fail_count = 0`).run({ member_id, endpoint, p256dh, auth, user_agent, ts });
+        return db.push.byEndpoint(endpoint);
+      },
+      removeEndpoint: (ep) => q('DELETE FROM push_subscriptions WHERE endpoint = ?').run(ep),
+      ok: (id, ts) => q('UPDATE push_subscriptions SET last_ok_at = ?, fail_count = 0 WHERE id = ?').run(ts, id),
+      fail: (id) => q('UPDATE push_subscriptions SET fail_count = fail_count + 1 WHERE id = ?').run(id),
+    },
+
     settings: {
       all: () => q('SELECT key, value FROM settings').all(),
       set: (k, v) => q('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v),

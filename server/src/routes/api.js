@@ -217,6 +217,31 @@ module.exports = function apiRoutes(s, { production = false } = {}) {
 
   r.get('/door-sensor', (req, res) => res.json({ address: settings.get('door_address'), ...trayState.doorStatus() }));
 
+  // ---- Web Push（実装仕様書 9.13） ----
+  r.get('/push/key', (req, res) => res.json({ publicKey: s.push.publicKey() }));
+  r.post('/push/subscribe', wrap(async (req, res) => {
+    const body = req.body || {};
+    let memberId = memberOrNull(body.member_id, '家族');
+    if (memberId == null) memberId = (await me(req)).member_id;
+    const row = s.push.subscribe(memberId, body.subscription, req.get('user-agent'));
+    res.json({ id: row.id, member_id: row.member_id });
+  }));
+  r.delete('/push/subscribe', (req, res) => {
+    s.push.unsubscribe((req.body || {}).endpoint);
+    res.json({ ok: true });
+  });
+  r.post('/push/test', wrap(async (req, res) => {
+    const body = req.body || {};
+    let memberId = memberOrNull(body.member_id, '家族');
+    if (memberId == null) memberId = (await me(req)).member_id;
+    if (memberId == null) throw bad('先にこのスマホを家族に登録してください');
+    res.json(await s.push.sendTest(memberId));
+  }));
+  r.get('/push/status', wrap(async (req, res) => {
+    const m = await me(req);
+    res.json({ available: s.push.available, member_id: m.member_id, subscriptions: m.member_id == null ? 0 : s.push.count(m.member_id) });
+  }));
+
   // ---- 開発用 ----
   r.post('/dev/door', (req, res) => {
     if (production) throw notFound();
