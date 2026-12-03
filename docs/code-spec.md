@@ -1,4 +1,4 @@
-# 服薬・忘れ物支援システム コード仕様書
+# 忘れ物支援システム コード仕様書
 
 > 元の文書: https://claude.ai/artifact/3xwoXPquZpbiqe2NGEenuK
 
@@ -6,7 +6,7 @@ Dec 2, 2026 · @flan
 
 ## 1. 概要と第2版での変更点
 
-この文書は[仕様書（第2版）](spec/v2.md)の必須機能F1〜F7を実装するための，ファイル構成・関数の責務・通信の形式・判定の手順を決めたものである．コードを書く人（生成AIを含む）はこの文書を見て実装する．機能番号は第2版に合わせる．
+この文書は[仕様書（第2版）](spec/v2.md)の必須機能F1〜F6を実装するための，ファイル構成・関数の責務・通信の形式・判定の手順を決めたものである．コードを書く人（生成AIを含む）はこの文書を見て実装する．機能番号は第2版に合わせる．
 
 **基本方針**
 
@@ -24,7 +24,7 @@ Dec 2, 2026 · @flan
 | 外出のきっかけ | 人感センサー／合図の物を取った時 | SwitchBot開閉センサーで扉が開いた時（R4がBLEで受信．駄目ならMacが受信） |
 | 誰に知らせるか | ページを開いている全員 | 残っている物の持ち主．扉が開く直前に物を取った人を優先．出かけている人は除く |
 | 出かけた人 | 記録しない | Macが家族のスマホにpingを送り，家のWi-Fiから外れた人を「出かけた」と記録．その人以外の警告を消す |
-| 物の情報 | 持ち出す物かどうか | 持ち主，持ち出す時間帯（曜日と時刻），通知の時刻（複数）を持つ |
+| 物の情報 | 持ち出す物かどうか | 持ち主，持ち出す時間帯（曜日と時刻），共用の物を戻す時刻を持つ |
 | 物の登録 | 登録モードで60秒待つ | 「登録する」を押して10秒以内に置く．安定を待って差分を保存．重さが近すぎる物は登録しない |
 | 画面に出す警告 | 全員に同じ警告 | 警告ごとに宛先の家族を持ち，そのスマホだけで音と振動を出す |
 | スマホへの通知 | ページを開いている時だけ（WebSocket） | Web Push（Service Worker）．ページを閉じていても，家の外でも届く．WebSocketは画面の更新に使う |
@@ -73,7 +73,6 @@ forgetful-tray/
 │   │   ├── core/doorParser.js    … 扉センサーの電波の解読（R4とMacの両方の経路で使う）
 │   │   ├── core/exit.js          … 扉が開いた時の外出通知
 │   │   ├── core/presence.js      … スマホの在宅確認（ping，arp）
-│   │   ├── core/scheduler.js     … 時刻の通知
 │   │   ├── core/checkouts.js     … 共用の物の持ち出し
 │   │   ├── core/alerts.js        … 警告の作成・再通知・消去
 │   │   ├── core/push.js          … Web Pushの購読の管理と送信（web-push，VAPID鍵）
@@ -208,7 +207,6 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 | doorParser | `parseServiceData(buf)` ほか（4章） | 扉の電波を受けた時 |
 | exit | `onDoorReading(reading)`，`onPresenceChange(memberId, state)`，`notLeaving(alertId)` | 扉イベント，在宅の変化，「出かけない」 |
 | presence | `start()`，`registerPhone(memberId, ip)`，`stateOf(memberId)` | 起動時と30秒ごと |
-| scheduler | `tick(now)` | 30秒ごと |
 | checkouts | `onTake(item)`，`onReturn(item)`，`assign(id, memberId)`，`tick(now)` | 共用の物が取られた・戻された時，30秒ごと |
 | alerts | `create(alert)`，`clear(id, reason)`，`tick(now)`（再通知） | 各判定から |
 | deviceCommands | `forTray(now)` → `{ matrix, blink, tare }` | R4への応答ごと |
@@ -227,8 +225,6 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 | phones | id, member\_id, mac, last\_ip, label, created\_at | 家族のスマホ．MACアドレスで見分け，IPは最新のものを入れ直す．1人が複数台持ってもよい |
 | items | id, name, code, weight\_g, owner\_member\_id, return\_by, active, created\_at | 物．`code` はLEDの略号（英数字3文字まで）．`owner_member_id` がNULLなら共用の物．`return_by` は共用の物を戻す時刻（例: 22:00）．削除は `active=0` |
 | carry\_windows | id, item\_id, days, start, end | 持ち出す時間帯．`days` は曜日の並び（`1111100` なら月〜金），`start`・`end` は `HH:MM` |
-| schedules | id, item\_id, time, tolerance\_min | 時刻の通知．1つの物に複数行 |
-| schedule\_results | id, schedule\_id, date, status, taken\_at | その日の結果．`status` は pending / done / late / missed |
 | tray\_events | id, ts, type, item\_ids, delta\_g, weight\_g, member\_id | 取った・戻した．`type` は take / return / unknown．`item_ids` はJSON配列 |
 | door\_events | id, ts, source, open\_count, battery, result | 扉イベント．`source` は r4 / mac．`result` は notified / no\_target / arrival / outside\_window |
 | presence\_log | id, ts, member\_id, state, door\_event\_id | 在宅の変化．`state` は home / away．出かけた時は元になった扉イベントを入れる |
@@ -239,7 +235,7 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 
 **alerts.kind と status**
 
-- `kind`: exit（扉が開いた時の忘れ物），schedule（時刻の通知），checkout\_who（共用の物を誰が持ったか），checkout\_overdue（共用の物が戻らない），door\_sensor（扉センサーと通信できない・電池が少ない），tray\_offline（トレイと通信できない）
+- `kind`: exit（扉が開いた時の忘れ物），checkout\_who（共用の物を誰が持ったか），checkout\_overdue（共用の物が戻らない），door\_sensor（扉センサーと通信できない・電池が少ない），tray\_offline（トレイと通信できない）
 - `status`: active（出ている），acked（確認を押した），cleared（条件が解けて消えた）
 - `cleared_reason`: item\_taken，not\_leaving，other\_left（別の人が出かけた），left\_with\_item\_missing（宛先の人が忘れたまま出かけた），arrival，returned，assigned，expired
 
@@ -295,13 +291,12 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 
 | メソッドとパス | 本文 → 返り値 |
 | --- | --- |
-| GET /api/items | → 物の一覧（持ち出す時間帯，通知の時刻，トレイにあるか，を含む） |
+| GET /api/items | → 物の一覧（持ち出す時間帯，戻す時刻，トレイにあるか，を含む） |
 | POST /api/items/register | `{ name, owner_member_id, code }` → 登録を始める．すでに登録中なら409 `busy` |
 | POST /api/items/register/cancel | 登録をやめる |
 | PATCH /api/items/:id | `{ name, owner_member_id, code, return_by }` の一部 |
 | DELETE /api/items/:id | `active=0` にする |
 | PUT /api/items/:id/carry-windows | `[{ days, start, end }]` で丸ごと置き換える |
-| PUT /api/items/:id/schedules | `[{ time, tolerance_min }]` で丸ごと置き換える |
 | GET /api/settings，PATCH /api/settings | 設定値の読み書き |
 | POST /api/tare | 次のR4への返事で `tare: true` を返す．トレイに物が載っていれば409 `not_empty` |
 
@@ -309,7 +304,7 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 
 | メソッドとパス | 本文 → 返り値 |
 | --- | --- |
-| GET /api/state | → ホーム画面の全部（トレイの物，今日の服薬，共用の物，在宅，出ている警告，トレイと扉センサーの通信状態） |
+| GET /api/state | → ホーム画面の全部（トレイの物，共用の物，在宅，出ている警告，トレイと扉センサーの通信状態） |
 | POST /api/alerts/:id/ack | 「確認」．音を止めて `acked` にする |
 | POST /api/alerts/:id/not-leaving | 「出かけない」．その扉イベントで出した自分宛ての exit 警告を全部消す |
 | POST /api/checkouts/:id/assign | `{ member_id }` → 持ち出した人を決める．後から付け直す時も同じ |
@@ -335,7 +330,6 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 | alert.remind | `{ id, count }` | 確認されない警告を鳴らし直す時（60秒ごと，最大3回） |
 | alert.cleared | `{ id, reason }` | 警告が消えた時 |
 | checkout.updated | `{ id, item_id, state, member_id }` | 共用の物の状態が変わった時 |
-| schedule.updated | `{ schedule_id, date, status }` | 服薬の結果が変わった時 |
 
 画面からサーバへはWebSocketで送らず，操作はすべてREST APIで行う．接続が切れたら画面は3秒後に繋ぎ直し，`state.snapshot` で状態を取り直す．WebSocketは開いている画面の表示を更新するためのもので，スマホへの通知は Web Push（9.10）で送る．ページを開いている時は両方が届くが，ビープ音はWebSocket側でだけ鳴らし，Service Worker は通知を出すだけにする（音が二重にならない）．
 
@@ -354,7 +348,7 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 2. 1〜3個の組み合わせを全部試し，合計と差分の大きさとの誤差が `tolerance_g` 以内のものを残す．
 3. 残った中で，個数が少ないもの，次に誤差が小さいものを選ぶ．同じ条件のものが2つ以上あれば `unknown` にする．
 4. 1つも無ければ `unknown` として記録し，ホーム画面に「見分けられない変化がありました」と出す（トレイにある物の一覧は変えない）．
-5. 取った物が共用の物なら checkouts.onTake，戻した物なら checkouts.onReturn を呼ぶ．取った物が時刻の通知の対象なら scheduler に知らせる．取った物が exit 警告の物なら，その警告を `item_taken` で消す．
+5. 取った物が共用の物なら checkouts.onTake，戻した物なら checkouts.onReturn を呼ぶ．取った物が exit 警告の物なら，その警告を `item_taken` で消す．
 
 ### 9.3 物の登録（registration）
 
@@ -395,14 +389,9 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
    - スマホを登録していない家族は unknown．
 5. `registerPhone(memberId, ip)` は，まずそのIPへpingを送ってから `arp -n <ip>` でMACアドレスを引く．引けない時は登録しない．
 
-### 9.6 時刻の通知（scheduler）
+### 9.6 （削除）時刻の通知
 
-30秒ごとに `tick(now)` を呼ぶ．物ごと・時刻ごとに，今日の schedule\_results が無ければ pending で作る．
-
-1. `time − tolerance_min` から `time + tolerance_min` の間にその物の take があれば done にし，取った時刻を保存する．
-2. `time + tolerance_min` を過ぎても pending なら missed にし，持ち主に schedule 警告を出す（共用の物は全員宛て）．
-3. missed の後で take があれば late にし，警告を `item_taken` で消す．
-4. 日付が変わったら，その日の pending と警告を終わりにする．
+「時刻の通知」は，2026-12-03 に必須機能から外して削除した．節の番号は他の章から参照しているため変えない．
 
 ### 9.7 共用の物（checkouts）
 
@@ -428,10 +417,9 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 | 2 | 登録中 | PUT | false |
 | 3 | active な exit 警告がある | 物の `code`（2つ以上なら2秒ごとに次の物に切り替える） | true |
 | 4 | checkout が waiting / asking\_all | WHO | waiting は false，asking\_all は true |
-| 5 | active な schedule 警告がある | 物の `code` | true |
-| 6 | checkout\_overdue 警告がある | 物の `code` | false |
-| 7 | 扉センサーと通信できない・電池が少ない | DR? / BAT | false |
-| 8 | どれでもない | （空，消灯） | false |
+| 5 | checkout\_overdue 警告がある | 物の `code` | false |
+| 6 | 扉センサーと通信できない・電池が少ない | DR? / BAT | false |
+| 7 | どれでもない | （空，消灯） | false |
 
 ### 9.10 Web Pushの通知（push）
 
@@ -449,9 +437,9 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 
 | 画面 | ファイル | 動作 |
 | --- | --- | --- |
-| ホーム | index.html | トレイにある物，今日の服薬（done / late / missed），共用の物を誰が持っているか，家族の在宅・外出，トレイと扉センサーの通信状態を出す．active な警告は上部に出し，自分宛ての exit 警告には「確認」「出かけない」，checkout\_who には家族の名前ボタンを付ける |
-| 履歴グラフ | history.html | 物ごとに取った・戻した時刻を横軸が時刻の点で出す（Chart.js の散布図）．扉の開閉，出かけた・帰った人，忘れたまま出かけた記録を同じ時間軸に重ねる．薬は取った時刻の推移を日ごとの折れ線で出す．共用の物の「不明」をここで付け直せる |
-| 登録・設定 | settings.html | 物の登録（名前，持ち主，略号，10秒のカウントダウン），物ごとの持ち主・持ち出す時間帯・通知の時刻・戻す時刻，家族の追加，「このスマホを○○さんのものにする」，「通知を有効にする」（通知の許可を求め，購読をサーバに送る）とテスト通知，扉センサーのアドレス・電池残量・最後に受信した時刻，トレイのゼロ合わせ |
+| ホーム | index.html | トレイにある物，共用の物を誰が持っているか，家族の在宅・外出，トレイと扉センサーの通信状態を出す．active な警告は上部に出し，自分宛ての exit 警告には「確認」「出かけない」，checkout\_who には家族の名前ボタンを付ける |
+| 履歴グラフ | history.html | 物ごとに取った・戻した時刻を横軸が時刻の点で出す（Chart.js の散布図）．扉の開閉，出かけた・帰った人，忘れたまま出かけた記録を同じ時間軸に重ねる．共用の物の「不明」をここで付け直せる |
+| 登録・設定 | settings.html | 物の登録（名前，持ち主，略号，10秒のカウントダウン），物ごとの持ち主・持ち出す時間帯・戻す時刻，家族の追加，「このスマホを○○さんのものにする」，「通知を有効にする」（通知の許可を求め，購読をサーバに送る）とテスト通知，扉センサーのアドレス・電池残量・最後に受信した時刻，トレイのゼロ合わせ |
 
 **音と振動（app.js）**
 
@@ -493,7 +481,6 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 | doorParser | 仮の表のバイト列から open・battery を取り出す．機種違いは null |
 | exit | 時間帯の外では知らせない／直前に鍵を取った人にだけ知らせる／何も取らなければ在宅の持ち主に知らせる／away の人に知らせない／帰宅とみなす／1人が出かけたら他の人の警告が消える／同じ物を5分は繰り返さない |
 | presence | 扉が無いと away にしない／扉の後3分応答なしで away／応答したら home |
-| scheduler | done / missed / late と日付の切り替え |
 | checkouts | waiting → asking\_all → unknown，assigned，returned，期限切れ |
 | deviceCommands | 9.9の優先順 |
 | push | 宛先の選び方（本人・全員），404・410で購読を消す，再通知で同じ tag，silent の種類（web-push の送信は差し替える） |
@@ -506,7 +493,7 @@ SwitchBotはこの電波の形式を公式には公開していない．以下�
 2. 〜12/8: scale.cpp と matrix.cpp．重さのばらつきを測って `tolerance_g` を決める．
 3. 〜12/10: link.cpp と door.cpp，`routes/device.js`，weightTracker．
 4. 〜12/13: matcher，registration，exit，presence，alerts，deviceCommands とテスト．
-5. 〜12/16: 画面3つ，scheduler，checkouts，Web Push（push.js，sw.js，HTTPS）．
+5. 〜12/16: 画面3つ，checkouts，Web Push（push.js，sw.js，HTTPS）．
 6. 12/17〜12/19: 自宅の玄関で結合テスト（何も取らずに出る，鍵だけ取って出る，家族が帰宅する，宅配を受け取る）．
 
 **残る課題**（実機で決める）

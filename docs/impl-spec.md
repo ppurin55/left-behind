@@ -1,4 +1,4 @@
-# 服薬・忘れ物支援システム 実装仕様書
+# 忘れ物支援システム 実装仕様書
 
 2026-12-02 · @flan
 
@@ -6,7 +6,7 @@
 
 [仕様書（第2版）](https://claude.ai/artifact/MHzGr6pUzEPVxqCC1AVi1v)と[コード仕様書](https://claude.ai/artifact/3xwoXPquZpbiqe2NGEenuK)をもとに，**そのままコードを書き始められる粒度**まで決めたもの．コード仕様書が「何をするか」を決めているのに対し，この文書は「どのファイルに，どの名前・引数・戻り値で，どの手順で書くか」を決める．
 
-- 値（誤差3g，30秒ごとのpingなど）と機能番号（F1〜F7）はコード仕様書と同じ．違う所は 0.1 にまとめた．
+- 値（誤差3g，30秒ごとのpingなど）と機能番号（F1〜F6）はコード仕様書と同じ．違う所は 0.1 にまとめた．
 - 実機で決める所には **【実機で確認】** と書いた．確認したらこの文書を直してからコードを直す．
 - 生成AIにコードを書かせる時は，該当する章と 2章・3章（共通の約束）を一緒に渡す．
 
@@ -58,7 +58,7 @@ left-behind/
 │   │       ├── bus.js  clock.js  timeUtil.js  settings.js
 │   │       ├── weightTracker.js  matcher.js  registration.js
 │   │       ├── doorParser.js  exit.js  presence.js
-│   │       ├── scheduler.js  checkouts.js  alerts.js
+│   │       ├── checkouts.js  alerts.js
 │   │       ├── deviceCommands.js  trayState.js
 │   │       └── push.js           … Web Pushの購読と送信
 │   ├── public/
@@ -232,7 +232,7 @@ module.exports = {
 | --- | --- | --- | --- |
 | `report` | R4の報告（4.6のJSON）＋ `received_at` | routes/device | weightTracker，registration，trayState，exit（扉） |
 | `weight.settled` | `{ weight_g, delta_g, ts }` | weightTracker | registration（登録中），matcher（それ以外） |
-| `tray.event` | tray_eventsの行 | matcher | checkouts，scheduler，exit，alerts |
+| `tray.event` | tray_eventsの行 | matcher | checkouts，exit，alerts |
 | `door.reading` | `{ source, open, open_count, battery, seen_ms, raw, ts }` | routes/device，doorBle | exit，trayState |
 | `door.event` | door_eventsの行 | exit | presence，checkouts |
 | `presence.changed` | `{ member_id, state, ts, door_event_id }` | presence | exit |
@@ -506,7 +506,6 @@ const registration  = createRegistration({ ...deps, trayState });
 const matcher       = createMatcher({ ...deps, trayState, registration });
 const presence      = createPresence({ ...deps, exec: execFileAsync });
 const exit          = createExit({ ...deps, alerts, trayState, presence });
-const scheduler     = createScheduler({ ...deps, alerts });
 const checkouts     = createCheckouts({ ...deps, alerts, presence });
 const deviceCmds    = createDeviceCommands({ ...deps, alerts, registration, checkouts, trayState });
 const push          = createPush({ ...deps, webpush: require('web-push'), vapidPath: path.join(dataDir, 'vapid.json'), subject: config.VAPID_SUBJECT });
@@ -526,7 +525,7 @@ wireBusToPush(bus, push);             // alert.new / alert.remind / alert.cleare
 if (config.DOOR_SOURCE === 'mac') require('./doorBle').start({ bus, clock, address: config.DOOR_ADDRESS, log });
 
 setInterval(() => safe(() => { const now = clock.now();
-  scheduler.tick(now); checkouts.tick(now); alerts.tick(now); exit.tick(now);
+  checkouts.tick(now); alerts.tick(now); exit.tick(now);
   trayState.tick(now); registration.tick(now); }), 1000);   // 1秒ごと．各tickの中で間隔を管理
 presence.start();                     // ping_interval_s ごとに自分で回る
 
@@ -572,18 +571,7 @@ CREATE TABLE IF NOT EXISTS carry_windows (
   days TEXT NOT NULL CHECK (length(days) = 7),
   start TEXT NOT NULL, end TEXT NOT NULL);
 
-CREATE TABLE IF NOT EXISTS schedules (
-  id INTEGER PRIMARY KEY,
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  time TEXT NOT NULL, tolerance_min INTEGER NOT NULL DEFAULT 30);
-
-CREATE TABLE IF NOT EXISTS schedule_results (
-  id INTEGER PRIMARY KEY,
-  schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
-  date TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending','done','late','missed')),
-  taken_at TEXT, alert_id INTEGER,
-  UNIQUE (schedule_id, date));
+-- 時刻の通知（schedules，schedule_results）は 2026-12-03 に削除した．古い DB では起動時に DROP TABLE IF EXISTS で消す
 
 CREATE TABLE IF NOT EXISTS tray_events (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
@@ -608,10 +596,10 @@ CREATE TABLE IF NOT EXISTS presence_log (
 
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('exit','schedule','checkout_who','checkout_overdue','door_sensor','tray_offline')),
+  kind TEXT NOT NULL CHECK (kind IN ('exit','checkout_who','checkout_overdue','door_sensor','tray_offline')),
   member_id INTEGER,                     -- NULL = 全員宛て
   item_ids TEXT NOT NULL DEFAULT '[]',
-  door_event_id INTEGER, ref_id INTEGER, -- ref_id: schedule_results.id や checkouts.id
+  door_event_id INTEGER, ref_id INTEGER, -- ref_id: checkouts.id など
   message TEXT NOT NULL,
   sound INTEGER NOT NULL DEFAULT 1,      -- 音を出す種類か
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','acked','cleared')),
@@ -649,7 +637,7 @@ CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
 | `open(path)` | DBを開き，`schema.sql` と設定の初期値を流して `db` を返す |
 | `db.raw` | better-sqlite3 のインスタンス（自由な問い合わせ用） |
 | `db.tx(fn)` | `raw.transaction(fn)()` |
-| `db.items.active()` | active=1 の物を，carry_windows と schedules を付けて返す |
+| `db.items.active()` | active=1 の物を，carry_windows を付けて返す |
 | `db.items.get(id)`，`insert(row)`，`update(id, patch)`，`setOnTray(ids, bool)` | |
 | `db.members.all()`，`insert(name)`，`update`，`remove` | |
 | `db.phones.byMac(mac)`，`byMember(id)`，`upsert(row)`，`touch(id, ip, ts)` | |
@@ -697,9 +685,8 @@ CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
   "door_sensor": { "online": true, "battery": 95, "last_seen": "...", "source": "r4" },
   "items": [ { "id": 3, "name": "財布", "code": "WAL", "weight_g": 85.2, "owner_member_id": 1,
                "on_tray": true, "carry_windows": [ { "days": "1111100", "start": "07:00", "end": "09:00" } ],
-               "schedules": [], "return_by": null } ],
+               "return_by": null } ],
   "members": [ { "id": 1, "name": "flan", "presence": "home", "phones": [ { "id": 2, "label": "iPhone" } ] } ],
-  "today_schedules": [ { "schedule_id": 1, "item_id": 7, "time": "08:00", "status": "done", "taken_at": "..." } ],
   "checkouts": [ { "id": 4, "item_id": 9, "state": "assigned", "member_id": 2, "taken_at": "..." } ],
   "alerts": [ { "id": 12, "kind": "exit", "member_id": 1, "item_ids": [3], "message": "財布がトレイに残っています", "status": "active", "ts": "..." } ],
   "registration": { "active": false }
@@ -718,8 +705,7 @@ CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
 
 ```json
 { "tray_events": [...], "door_events": [...], "presence_log": [...],
-  "missed_exits": [ { "ts": "...", "member_id": 1, "item_ids": [3] } ],
-  "schedule_results": [...] }
+  "missed_exits": [ { "ts": "...", "member_id": 1, "item_ids": [3] } ] }
 ```
 
 `missed_exits` は `cleared_reason = 'left_with_item_missing'` の alerts．
@@ -755,7 +741,6 @@ CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
 | `presence.changed` | `presence.updated` |
 | alerts の作成・鳴らし直し・消去 | `alert.new` / `alert.remind` / `alert.cleared` |
 | checkouts の変化 | `checkout.updated` |
-| scheduler の結果 | `schedule.updated` |
 
 WS は開いている画面の描き直しのためのもので，通知は Web Push（9.13）が受け持つ．ページを開いている時は両方届くので，ビープ音は WS の `alert.new` / `alert.remind` でだけ鳴らし，sw.js は通知を出すだけにする．
 
@@ -935,17 +920,9 @@ macOSの arp は `0:1a:2:...` のように0を省くので，各区切りを2桁
 
 起動時は全員を `unknown` から始め，最初の sweep で応答した人を `home` にする．
 
-### 9.8 scheduler.js
+### 9.8 （削除）scheduler.js
 
-```js
-tick(now)                 // 30秒ごとに実行（前回から30秒たっていなければ何もしない）
-onTrayEvent(ev)           // take なら，その物の今日の結果を更新
-```
-
-- 今日の `schedule_results` が無い schedule に pending の行を作る（`INSERT OR IGNORE`）．
-- `onTrayEvent`（take）：その物の schedule のうち，`time ± tolerance_min` に今が入る pending を done にする．missed のものがあれば late にして警告を `item_taken` で消す．前後の時間帯が重なる時は時刻が近い方を使う．
-- `tick`：`time + tolerance_min` を過ぎた pending を missed にし，`alerts.create({ kind: 'schedule', member_id: owner（共用ならnull）, ref_id: result.id, message: '薬ケース（8:00）がまだ取られていません' })`．
-- 日付が変わったら，前の日の active な schedule 警告を `expired` で消す．
+時刻の通知は 2026-12-03 に削除した．節の番号は変えない．
 
 ### 9.9 checkouts.js
 
@@ -1083,7 +1060,7 @@ self.addEventListener('notificationclick', e => {
 
 manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ", "start_url": "/", "display": "standalone", "icons": [192, 512 の png] }`．各HTMLの `<head>` に `<link rel="manifest">` と `<link rel="apple-touch-icon">` を入れる．
 
-**履歴グラフの形**：横軸は時刻（その日の0〜24時），縦軸は物（カテゴリ軸）の散布図．取った=●，戻した=○，扉=縦の線（annotation を使わず，縦軸に「扉」の行を足して点で出す），忘れたまま出かけた=赤い×．薬は日ごとに取った時刻の折れ線（縦軸が時刻）．
+**履歴グラフの形**：横軸は時刻（その日の0〜24時），縦軸は物（カテゴリ軸）の散布図．取った=●，戻した=○，扉=縦の線（annotation を使わず，縦軸に「扉」の行を足して点で出す），忘れたまま出かけた=赤い×．
 
 ## 11. テスト
 
@@ -1124,10 +1101,6 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T31 | presence | 扉の後3分応答なし | away，door_event_id 付き |
 | T32 | presence | away の人が応答 | home |
 | T33 | presence | arp の `0:1a:2:3b:4:5c` | `00:1a:02:3b:04:5c` と一致 |
-| T34 | scheduler | 8:00±30分，7:50に take | done |
-| T35 | scheduler | 8:31 になっても取られない | missed と警告 |
-| T36 | scheduler | missed の後 9:00 に take | late，警告が消える |
-| T37 | scheduler | 日付が変わる | 新しい pending，前日の警告は expired |
 | T38 | checkouts | take → 5分 → 5分 | waiting → asking_all → unknown |
 | T39 | checkouts | waiting 中に assign | assigned，警告が消える |
 | T40 | checkouts | return_by 22:00 を過ぎる | overdue 警告を1回だけ |
@@ -1163,7 +1136,6 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | `leave-with-key` | 鍵 −30g → 10秒後に扉（open_count+1） |
 | `leave-empty` | 何も取らずに扉 |
 | `delivery` | 平日10:00に扉（時間帯の外） |
-| `take-medicine` | 薬ケース −20g |
 | `take-car-key` | 車のキー（共用）−45g |
 | `interactive` | キー入力で操作（t=取る，r=戻す，d=扉，q=終了） |
 
@@ -1172,10 +1144,10 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 期間 | 作るファイル | できたと言える状態 |
 | --- | --- | --- |
 | 12/3〜12/5 | `door-sniff.ino` | 扉を開けると1秒以内にシリアルに変化が出る．アドレスと変わるバイトを `docs/door-sensor-notes.md` に記録 |
-| 〜12/8 | `scale.*`，`matrix.*`，`types.h` | 鍵・財布・薬ケースを10回ずつ載せて，ばらつきが±3g以内．LEDに WAL と出る |
+| 〜12/8 | `scale.*`，`matrix.*`，`types.h` | 鍵・財布・イヤホンを10回ずつ載せて，ばらつきが±3g以内．LEDに WAL と出る |
 | 〜12/10 | `link.*`，`door.*`，`tray.ino`，`index.js`（最小），`routes/device.js`，`db.js`，`weightTracker` | Macのログに2秒ごとの報告が出る．扉を開けるとすぐ報告が来る |
 | 〜12/13 | `matcher`，`registration`，`trayState`，`exit`，`presence`，`alerts`，`deviceCommands`，テスト T01〜T33，T41〜T43 | `npm test` が通る．fake-tray の `leave-with-key` で LED に WAL が点滅 |
-| 〜12/16 | `public/` 一式（`sw.js`，`manifest.webmanifest` を含む），`routes/api.js`，`scheduler`，`checkouts`，`push`，HTTPS（2.4），テスト T34〜T40，T44〜T52 | スマホで登録して，ページを閉じた状態で扉を開けると，自分のスマホにだけ通知が届く |
+| 〜12/16 | `public/` 一式（`sw.js`，`manifest.webmanifest` を含む），`routes/api.js`，`checkouts`，`push`，HTTPS（2.4），テスト T38〜T40，T44〜T52 | スマホで登録して，ページを閉じた状態で扉を開けると，自分のスマホにだけ通知が届く |
 | 12/17〜12/19 | 結合テスト | 11.1 のシナリオを実機で行い，結果を `docs/test-results.md` に表で残す |
 
 **Wi-FiとBLEが同時に動かなかった時**：`USE_BLE 0` で書き込み，`.env` を `DOOR_SOURCE=mac` にする．`door.*` は残しておく．
@@ -1204,7 +1176,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | bus のイベント | `weight.settled` などに加え，画面の描き直し用に `items.updated`・`members.updated`・`alert.changed`（WSでは `alert.updated`）を足した |
 | 画面の更新 | 画面は WS のメッセージを受けたら `GET /api/state` を取り直して全部描き直す（部分更新はしない．LAN内で軽いため） |
 | API | `GET /api/checkouts/:id/candidates`（名前の候補）を足した．`POST /api/items/register` は 202 を返す |
-| 時刻の通知 | 締め切りの後にサーバを起動した時は，その日の tray_events から done / missed を決める（起動しただけで警告を出さない） |
+| 時刻の通知（削除） | 必須機能から外したので，`scheduler.js`，`schedules`・`schedule_results` テーブル，`PUT /api/items/:id/schedules`，ホームの「今日の時刻の通知」，履歴の折れ線グラフ，テスト T34〜T37 を削除した（2026-12-03）．古い DB のテーブルと警告は起動時に消す |
 | exit 警告の物の一部が取られた時 | 警告は消さず，残りの物だけの文に書き換える．全部取られたら `item_taken` で消す |
 | 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは，R4 が「閉→開」を数えた値を `open_count` として送る |
 | U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
@@ -1215,6 +1187,6 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 忘れたまま出かけた時の通知 | 押すと履歴グラフ（`/history.html`）を開く |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
-**テスト**: 10章の T01〜T52 に，境界の確認を足して78件．すべて通る（`npm test`）．
+**テスト**: 10章の T01〜T52（T34〜T37 は削除）に，境界の確認を足して73件．すべて通る（`npm test`）．
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので，初めて書き込む時にコンパイルエラーが出たら直す．特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と，U177 のレジスタ表．
