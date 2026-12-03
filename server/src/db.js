@@ -15,6 +15,8 @@ function open(file = ':memory:') {
   raw.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   const ins = raw.prepare('INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULTS)) ins.run(k, String(v));
+  // 削除した「時刻の通知」の警告が古い DB に残っていれば消す
+  raw.prepare("UPDATE alerts SET status = 'cleared', cleared_reason = 'removed' WHERE kind = 'schedule' AND status != 'cleared'").run();
 
   const q = (sql) => raw.prepare(sql);
   const parseAlert = (r) => r && { ...r, item_ids: P(r.item_ids), sound: !!r.sound };
@@ -28,7 +30,6 @@ function open(file = ':memory:') {
       on_tray: !!item.on_tray,
       active: !!item.active,
       carry_windows: q('SELECT days, start, end FROM carry_windows WHERE item_id = ? ORDER BY id').all(item.id),
-      schedules: q('SELECT id, time, tolerance_min FROM schedules WHERE item_id = ? ORDER BY time').all(item.id),
     };
   }
 
@@ -87,27 +88,6 @@ function open(file = ':memory:') {
         const s = q('INSERT INTO carry_windows(item_id, days, start, end) VALUES (?, ?, ?, ?)');
         for (const w of rows) s.run(id, w.days, w.start, w.end);
       }),
-      setSchedules: (id, rows) => db.tx(() => {
-        q('DELETE FROM schedules WHERE item_id = ?').run(id);
-        const s = q('INSERT INTO schedules(item_id, time, tolerance_min) VALUES (?, ?, ?)');
-        for (const w of rows) s.run(id, w.time, w.tolerance_min ?? 30);
-      }),
-    },
-
-    schedules: {
-      allActive: () => q(`SELECT s.*, i.name AS item_name, i.owner_member_id FROM schedules s
-                          JOIN items i ON i.id = s.item_id WHERE i.active = 1 ORDER BY s.time`).all(),
-      byItem: (itemId) => q('SELECT * FROM schedules WHERE item_id = ?').all(itemId),
-    },
-
-    scheduleResults: {
-      ensure: (scheduleId, date) => q("INSERT OR IGNORE INTO schedule_results(schedule_id, date, status) VALUES (?, ?, 'pending')").run(scheduleId, date),
-      get: (scheduleId, date) => q('SELECT * FROM schedule_results WHERE schedule_id = ? AND date = ?').get(scheduleId, date),
-      update: (id, patch) => update('schedule_results', id, patch, ['status', 'taken_at', 'alert_id']),
-      byDate: (date) => q(`SELECT r.*, s.item_id, s.time, s.tolerance_min FROM schedule_results r
-                           JOIN schedules s ON s.id = r.schedule_id WHERE r.date = ? ORDER BY s.time`).all(date),
-      range: (from, to) => q(`SELECT r.*, s.item_id, s.time FROM schedule_results r
-                              JOIN schedules s ON s.id = r.schedule_id WHERE r.date BETWEEN ? AND ? ORDER BY r.date, s.time`).all(from, to),
     },
 
     trayEvents: {

@@ -27,7 +27,7 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const clientIp = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 
 module.exports = function apiRoutes(s, { production = false } = {}) {
-  const { db, clock, settings, alerts, trayState, registration, presence, exit, scheduler, checkouts, deviceCmds, bus } = s;
+  const { db, clock, settings, alerts, trayState, registration, presence, exit, checkouts, deviceCmds, bus } = s;
   const r = express.Router();
 
   function memberOrNull(v, label = '持ち主') {
@@ -55,7 +55,6 @@ module.exports = function apiRoutes(s, { production = false } = {}) {
       door_sensor: trayState.doorStatus(),
       items: db.items.active(),
       members: db.members.all().map(memberView),
-      today_schedules: scheduler.today(now),
       checkouts: checkouts.list(now),
       alerts: alerts.open(),
       registration: registration.status(),
@@ -148,19 +147,6 @@ module.exports = function apiRoutes(s, { production = false } = {}) {
     bus.emit('items.updated', {});
     res.json(db.items.get(id));
   });
-  r.put('/items/:id/schedules', (req, res) => {
-    const id = idParam(req.params.id);
-    if (!db.items.get(id)) throw notFound();
-    if (!Array.isArray(req.body)) throw bad('入力が正しくありません');
-    const rows = req.body.map((w) => {
-      const tol = Number(w.tolerance_min ?? 30);
-      if (!Number.isInteger(tol) || tol < 5 || tol > 180) throw bad('入力が正しくありません（許容時間は5〜180分）');
-      return { time: time(w.time, '時刻'), tolerance_min: tol };
-    });
-    db.items.setSchedules(id, rows);
-    bus.emit('items.updated', {});
-    res.json(db.items.get(id));
-  });
 
   // ---- 設定 ----
   r.get('/settings', (req, res) => res.json(settings.all()));
@@ -209,7 +195,6 @@ module.exports = function apiRoutes(s, { production = false } = {}) {
       door_events: db.doorEvents.range(fromTs, toTs),
       presence_log: db.presenceLog.range(fromTs, toTs),
       missed_exits: al.filter((a) => a.cleared_reason === 'left_with_item_missing').map((a) => ({ ts: a.cleared_at, member_id: a.member_id, item_ids: a.item_ids })),
-      schedule_results: db.scheduleResults.range(from, to),
       checkouts: db.raw.prepare('SELECT * FROM checkouts WHERE taken_at >= ? AND taken_at < ? ORDER BY id').all(fromTs, toTs),
       items: db.raw.prepare('SELECT id, name, code, owner_member_id, active FROM items ORDER BY id').all(),
     });

@@ -70,7 +70,6 @@ test('時間帯と時刻の設定、開発用の扉', async () => {
     assert.equal((await call('PUT', `/api/items/${it.id}/carry-windows`, [{ days: '0000000', start: '07:00', end: '09:00' }])).status, 400);
     const r = await call('PUT', `/api/items/${it.id}/carry-windows`, [{ days: '1111111', start: '07:00', end: '09:00' }]);
     assert.equal(r.body.carry_windows.length, 1);
-    assert.equal((await call('PUT', `/api/items/${it.id}/schedules`, [{ time: '25:00' }])).status, 400);
     const d = await call('POST', '/api/dev/door');
     assert.equal(d.body.result, 'notified');
     const h = await call('GET', '/api/history');

@@ -56,7 +56,6 @@ const scenarios = {
   'leave-with-key': async () => { await change(-30, '鍵を取る'); await sleep(10000); await door(); },
   'leave-empty': async () => { await door('何も取らずに扉が開いた'); },
   delivery: async () => { await door('宅配で扉を開けた（時間帯の外ならなにも起きない）'); },
-  'take-medicine': async () => { await change(-20, '薬ケースを取る'); },
   'take-car-key': async () => { await change(-45, '車のキーを取る'); },
   interactive: async () => {
     console.log('t <g>=取る, r <g>=戻す, d=扉, b <%>=電池, q=終了');

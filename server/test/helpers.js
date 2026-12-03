@@ -54,10 +54,9 @@ function setup(at = '2026-12-10T07:30:00+09:00') {
 
 /** 家族と物を作る */
 function addMember(s, name) { return s.db.members.insert(name, '2026-12-01T00:00:00+09:00'); }
-function addItem(s, { name, code, weight_g, owner = null, onTray = true, windows = [], schedules = [], return_by = null }) {
+function addItem(s, { name, code, weight_g, owner = null, onTray = true, windows = [], return_by = null }) {
   const it = s.db.items.insert({ name, code, weight_g, owner_member_id: owner, on_tray: onTray ? 1 : 0, return_by, created_at: '2026-12-01T00:00:00+09:00' });
   if (windows.length) s.db.items.setCarryWindows(it.id, windows);
-  if (schedules.length) s.db.items.setSchedules(it.id, schedules);
   return s.db.items.get(it.id);
 }
 const WEEKDAY_MORNING = { days: '1111100', start: '07:00', end: '09:00' };

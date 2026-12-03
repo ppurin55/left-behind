@@ -5,14 +5,14 @@ const { setup, clock } = require('./helpers');
 
 test('T43 鳴らし直しは60秒ごとに最大3回', () => {
   const s = setup();
-  s.alerts.create({ kind: 'schedule', ref_id: 1, message: 'x' });
+  s.alerts.create({ kind: 'checkout_overdue', ref_id: 1, message: 'x' });
   for (let i = 0; i < 5; i++) { clock.advance(60); s.tick(); }
   assert.equal(s.of('alert.remind').length, 3);
 });
 
 test('確認した警告は鳴らさない', () => {
   const s = setup();
-  const a = s.alerts.create({ kind: 'schedule', ref_id: 1, message: 'x' });
+  const a = s.alerts.create({ kind: 'checkout_overdue', ref_id: 1, message: 'x' });
   s.alerts.ack(a.id);
   clock.advance(60); s.tick();
   assert.equal(s.of('alert.remind').length, 0);
