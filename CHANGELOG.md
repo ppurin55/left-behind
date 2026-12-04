@@ -10,6 +10,7 @@
 | コード仕様書（第2版に対応） | [docs/code-spec.md](docs/code-spec.md) |
 | 実装仕様書 | [docs/impl-spec.md](docs/impl-spec.md) |
 | 購入部品リスト | [docs/parts-list.md](docs/parts-list.md) |
+| システム構成図（通信） | [docs/images/system-diagram.png](docs/images/system-diagram.png) |
 | 作業分解図（WBS） | [docs/images/wbs.png](docs/images/wbs.png) |
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
@@ -21,6 +22,11 @@
 - 作業分解図（WBS）の「7. テスト」から「追加機能（余裕があれば）」を消した．
 - コード仕様書，実装仕様書，コードにはF7の記述も実装もないので変えていない．
 - 生成AIとの対話履歴（開発に生成AIを使った記録）は機能ではないので残す．第1版の仕様書とこの CHANGELOG の過去の記録も当時の記録なので変えていない．
+
+## システム構成図（通信）を追加（2026-12-04）
+
+- 進捗報告スライド用に，通信の構成をまとめた図を追加した（16:9）．I2C・BLE・家のWi-Fi LAN（HTTP POST，HTTPS，WebSocket，ping＋ARP）・Web Push の流れを示す．
+- 内容は実装仕様書とコードに合わせた．
 
 ## 薬の機能を削除（2026-12-03）
 
