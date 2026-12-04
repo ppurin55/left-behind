@@ -17,7 +17,7 @@
 
 ## システム構成図（通信）を追加（2026-12-04）
 
-- 進捗報告スライド用に，通信の構成をまとめた図を追加した（16:9）．I2C・BLE・家のWi-Fi LAN（HTTP POST，HTTPS，WebSocket，ping＋ARP）・Web Push・生成AI（F7，予定）の流れを示す．
+- 進捗報告スライド用に，通信の構成をまとめた図を追加した（16:9）．I2C・BLE・家のWi-Fi LAN（HTTP POST，HTTPS，WebSocket，ping＋ARP）・Web Push の流れを示す．
 - 内容は実装仕様書とコードに合わせた．
 
 ## 薬の機能を削除（2026-12-03）
