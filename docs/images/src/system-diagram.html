@@ -1,0 +1,123 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=block" rel="stylesheet">
+<style>html,body{margin:0;background:#fff}svg{display:block;font-family:'Noto Sans JP','IPAGothic',sans-serif}
+.t{font-size:22px;fill:#1f2937}.s{font-size:19px;fill:#4b5563}.h{font-size:28px;font-weight:700;fill:#111827}
+.zl{font-size:24px;font-weight:700}.lab{font-size:19px}.b{font-weight:700}</style></head><body>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#2563eb"/></marker>
+ <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ea580c"/></marker>
+ <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#0f766e"/></marker>
+ <marker id="ax" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#6b7280"/></marker>
+</defs>
+<!-- title -->
+<text x="40" y="62" style="font-size:40px;font-weight:700;fill:#111827">システム構成図（通信）</text>
+<text x="40" y="104" style="font-size:22px;fill:#4b5563">忘れ物支援システム．データは家のWi-Fi LANの中だけで流れ，外へ出るのは通知の送り出しだけ．</text>
+<!-- legend -->
+<g transform="translate(1150,36)" class="s">
+ <line x1="0" y1="10" x2="50" y2="10" stroke="#0f766e" stroke-width="4"/><text x="60" y="17">近距離（I2C・BLE）</text>
+ <line x1="320" y1="10" x2="370" y2="10" stroke="#2563eb" stroke-width="4"/><text x="380" y="17">家のWi-Fi LAN</text>
+ <line x1="0" y1="50" x2="50" y2="50" stroke="#ea580c" stroke-width="4"/><text x="60" y="57">インターネット（外向き）</text>
+ <line x1="320" y1="50" x2="370" y2="50" stroke="#6b7280" stroke-width="4" stroke-dasharray="10 7"/><text x="380" y="57">追加機能（予定）</text>
+</g>
+<!-- zones -->
+<rect x="30" y="140" width="1480" height="920" rx="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="3"/>
+<text x="56" y="180" class="zl" fill="#1d4ed8">家の中（Wi-Fi LAN）</text>
+<rect x="1540" y="140" width="350" height="920" rx="22" fill="#fff7ed" stroke="#fdba74" stroke-width="3"/>
+<text x="1564" y="180" class="zl" fill="#c2410c">インターネット</text>
+
+<!-- tray group -->
+<rect x="70" y="220" width="400" height="580" rx="16" fill="#fff" stroke="#9ca3af" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="90" y="254" class="s b">トレイ（玄関に置く）</text>
+<rect x="100" y="280" width="340" height="130" rx="12" fill="#ecfdf5" stroke="#0f766e" stroke-width="2.5"/>
+<text x="270" y="330" text-anchor="middle" class="h">計量ユニット</text>
+<text x="270" y="362" text-anchor="middle" class="t">M5Stack U177</text>
+<text x="270" y="392" text-anchor="middle" class="s">物の重さを量る</text>
+<rect x="100" y="560" width="340" height="210" rx="12" fill="#fff" stroke="#374151" stroke-width="2.5"/>
+<text x="270" y="612" text-anchor="middle" class="h">Arduino</text>
+<text x="270" y="646" text-anchor="middle" class="t">UNO R4 WiFi</text>
+<text x="270" y="684" text-anchor="middle" class="s">重さと扉の状態を</text>
+<text x="270" y="710" text-anchor="middle" class="s">Macへ送る</text>
+<text x="270" y="744" text-anchor="middle" class="s">LEDマトリクスに表示</text>
+<!-- U177 -> R4 -->
+<line x1="170" y1="410" x2="170" y2="556" stroke="#0f766e" stroke-width="4" marker-end="url(#ag)"/>
+<text x="192" y="462" class="lab b" fill="#0f766e">I2C（Groveケーブル）</text>
+<text x="192" y="490" class="lab" fill="#0f766e">0.1秒ごとに重さを読む</text>
+
+<!-- door sensor -->
+<rect x="100" y="880" width="340" height="140" rx="12" fill="#ecfdf5" stroke="#0f766e" stroke-width="2.5"/>
+<text x="270" y="930" text-anchor="middle" class="h">開閉センサー</text>
+<text x="270" y="962" text-anchor="middle" class="t">SwitchBot</text>
+<text x="270" y="996" text-anchor="middle" class="s">玄関の扉に貼る</text>
+<line x1="170" y1="880" x2="170" y2="774" stroke="#0f766e" stroke-width="4" stroke-dasharray="3 0" marker-end="url(#ag)"/>
+<text x="192" y="828" class="lab b" fill="#0f766e">BLE（広告を受信）</text>
+<text x="192" y="856" class="lab" fill="#0f766e">開閉・回数・電池</text>
+
+<!-- Mac -->
+<rect x="700" y="420" width="320" height="380" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>
+<text x="860" y="472" text-anchor="middle" class="h">Mac</text>
+<text x="860" y="506" text-anchor="middle" class="t">Node.js サーバ</text>
+<line x1="730" y1="526" x2="990" y2="526" stroke="#dbeafe" stroke-width="2"/>
+<text x="740" y="562" class="s">・Express（HTTP / HTTPS）</text>
+<text x="740" y="594" class="s">・WebSocket</text>
+<text x="740" y="626" class="s">・SQLite（記録の保存）</text>
+<text x="740" y="658" class="s">・物の判別，外出の判定</text>
+<text x="740" y="690" class="s">・web-push（通知の送信）</text>
+<text x="740" y="722" class="s">・在宅判定（F6）</text>
+
+<!-- R4 <-> Mac -->
+<line x1="440" y1="610" x2="694" y2="610" stroke="#2563eb" stroke-width="4" marker-end="url(#ab)"/>
+<text x="486" y="530" class="lab b" fill="#1d4ed8">HTTP POST（JSON）</text>
+<text x="486" y="556" class="lab" fill="#1d4ed8">/api/device/report</text>
+<text x="486" y="582" class="lab" fill="#1d4ed8">2秒ごと＋変化した時</text>
+<line x1="694" y1="690" x2="446" y2="690" stroke="#2563eb" stroke-width="4" stroke-opacity=".75" marker-end="url(#ab)"/>
+<text x="486" y="724" class="lab b" fill="#1d4ed8">レスポンス</text>
+<text x="486" y="750" class="lab" fill="#1d4ed8">LEDの表示・点滅，</text>
+<text x="486" y="776" class="lab" fill="#1d4ed8">ゼロ合わせの指示</text>
+
+<!-- phone -->
+<rect x="1250" y="420" width="220" height="380" rx="28" fill="#fff" stroke="#374151" stroke-width="3"/>
+<text x="1360" y="490" text-anchor="middle" class="h">家族の</text>
+<text x="1360" y="524" text-anchor="middle" class="h">スマホ</text>
+<text x="1360" y="580" text-anchor="middle" class="s">ブラウザで</text>
+<text x="1360" y="608" text-anchor="middle" class="s">Web画面を見る</text>
+<text x="1360" y="652" text-anchor="middle" class="s">登録・履歴</text>
+<text x="1360" y="680" text-anchor="middle" class="s">グラフ・警告</text>
+<text x="1360" y="736" text-anchor="middle" class="s">家族の人数分</text>
+
+<!-- Mac <-> phone -->
+<line x1="1026" y1="480" x2="1244" y2="480" stroke="#2563eb" stroke-width="4" marker-start="url(#ab)" marker-end="url(#ab)"/>
+<text x="1046" y="452" class="lab b" fill="#1d4ed8">HTTPS（3443番）</text>
+<text x="1046" y="518" class="lab" fill="#1d4ed8">画面・REST API</text>
+<line x1="1026" y1="600" x2="1244" y2="600" stroke="#2563eb" stroke-width="4" marker-start="url(#ab)" marker-end="url(#ab)"/>
+<text x="1046" y="572" class="lab b" fill="#1d4ed8">WebSocket</text>
+<text x="1046" y="638" class="lab" fill="#1d4ed8">状態の更新・警告</text>
+<line x1="1026" y1="720" x2="1244" y2="720" stroke="#2563eb" stroke-width="4" marker-end="url(#ab)"/>
+<text x="1046" y="692" class="lab b" fill="#1d4ed8">ping＋ARP</text>
+<text x="1046" y="756" class="lab" fill="#1d4ed8">30秒ごとに在宅判定</text>
+<text x="1046" y="782" class="lab" fill="#1d4ed8">（F6，出かけた人）</text>
+
+<!-- push server -->
+<rect x="1570" y="220" width="290" height="150" rx="14" fill="#fff" stroke="#ea580c" stroke-width="3"/>
+<text x="1715" y="272" text-anchor="middle" class="h">Web Push</text>
+<text x="1715" y="306" text-anchor="middle" class="h">通知サーバ</text>
+<text x="1715" y="344" text-anchor="middle" class="s">Apple / Google</text>
+<!-- Mac -> push server -->
+<polyline points="860,420 860,280 1564,280" fill="none" stroke="#ea580c" stroke-width="4" marker-end="url(#ao)"/>
+<text x="880" y="266" class="lab b" fill="#c2410c">Web Push の送信（HTTPS，VAPID署名）</text>
+<text x="880" y="314" class="lab" fill="#c2410c">家の外へ出るのはこれだけ</text>
+<!-- push server -> phone -->
+<polyline points="1715,370 1715,400 1400,400 1400,414" fill="none" stroke="#ea580c" stroke-width="4" marker-end="url(#ao)"/>
+<text x="1590" y="430" class="lab b" fill="#c2410c">通知を届ける</text>
+<text x="1590" y="456" class="lab" fill="#c2410c">画面を閉じていても，</text>
+<text x="1590" y="482" class="lab" fill="#c2410c">外出先でも届く</text>
+
+<!-- AI -->
+<rect x="1570" y="860" width="290" height="150" rx="14" fill="#fff" stroke="#6b7280" stroke-width="3" stroke-dasharray="10 7"/>
+<text x="1715" y="912" text-anchor="middle" class="h">生成AI</text>
+<text x="1715" y="946" text-anchor="middle" class="t">（F7，追加機能）</text>
+<text x="1715" y="984" text-anchor="middle" class="s">振り返りのコメント</text>
+<polyline points="860,800 860,935 1564,935" fill="none" stroke="#6b7280" stroke-width="4" stroke-dasharray="10 7" marker-end="url(#ax)"/>
+<text x="880" y="920" class="lab b" fill="#4b5563">1週間の履歴の要約を頼む（予定）</text>
+<text x="880" y="966" class="lab" fill="#4b5563">忘れやすい時間帯などをコメント</text>
+</svg></body></html>
