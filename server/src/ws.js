@@ -29,7 +29,7 @@ const strip = (a) => a && { id: a.id, kind: a.kind, member_id: a.member_id, item
 /** bus のイベントを WS のメッセージに変える */
 function wireBusToWs(bus, ws) {
   const pass = ['tray.updated', 'register.progress', 'register.done', 'register.failed', 'door.status',
-    'presence.updated', 'checkout.updated', 'schedule.updated', 'items.updated', 'members.updated'];
+    'presence.updated', 'checkout.updated', 'items.updated', 'members.updated'];
   for (const t of pass) bus.on(t, (d) => ws.broadcast(t, d));
   bus.on('tray.event', (e) => ws.broadcast('item.event', { id: e.id, type: e.type, items: (e.items || []).map((i) => ({ id: i.id, name: i.name })), item_ids: e.item_ids, delta_g: e.delta_g, ts: e.ts }));
   bus.on('door.event', (d) => ws.broadcast('door.opened', { door_event_id: d.id, ts: d.ts, result: d.result, targets: d.targets }));

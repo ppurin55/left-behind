@@ -18,7 +18,6 @@ $('enable-sound').onclick = async () => {
   pushNotice($('push-notice'));
 };
 
-const STATUS = { done: ['済', 'ok'], late: ['遅れ', 'late'], missed: ['まだ', 'warn'], pending: ['予定', ''] };
 const CO_STATE = { waiting: '誰が持っているか未選択', asking_all: '誰が持っているか未選択', unknown: '持ち出した人: 不明', assigned: '', returned: '戻した' };
 
 function render(st) {
@@ -35,12 +34,6 @@ function render(st) {
   const t = st.tray, d = st.door_sensor;
   $('status').innerHTML = `<span class="pill ${t.online ? 'ok' : 'warn'}">トレイ ${t.online ? `通信中 ${fmt.weight(t.weight_g)}` : '通信できません'}</span>
     <span class="pill ${d.online ? 'ok' : 'warn'}">扉センサー ${d.online ? `通信中${d.battery != null ? `・電池${d.battery}%` : ''}` : '未受信'}</span>`;
-
-  $('schedules').innerHTML = st.today_schedules.length ? st.today_schedules.map((r) => {
-    const [label, cls] = STATUS[r.status];
-    return `<li><span class="grow">${esc(itemName(st, r.item_id))} <span class="muted">${r.time}（±${r.tolerance_min}分）</span></span>
-      ${r.taken_at ? `<span class="muted">${fmt.time(r.taken_at)}</span>` : ''}<span class="pill ${cls}">${label}</span></li>`;
-  }).join('') : '<li class="muted">時刻を設定した物はありません</li>';
 
   const cos = st.checkouts.filter((c) => c.state !== 'returned');
   $('checkouts').innerHTML = cos.length ? cos.map((c) => `<li><span class="grow">${esc(itemName(st, c.item_id))}</span>

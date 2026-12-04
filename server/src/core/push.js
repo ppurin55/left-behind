@@ -87,7 +87,7 @@ function createPush({ db, clock, bus, settings, log, webpush, vapidPath = null, 
     return (ids || []).map((id) => { const it = db.items.get(id); return it ? it.name : null; }).filter(Boolean);
   }
 
-  const TITLES = { exit: '忘れ物', schedule: '時刻の通知', checkout_who: '共用の物', checkout_overdue: '共用の物', door_sensor: '扉センサー', tray_offline: 'トレイ' };
+  const TITLES = { exit: '忘れ物', checkout_who: '共用の物', checkout_overdue: '共用の物', door_sensor: '扉センサー', tray_offline: 'トレイ' };
 
   function sendForAlert(alert, { remind = false } = {}) {
     if (!alert) return Promise.resolve({ sent: 0, removed: 0, failed: 0 });

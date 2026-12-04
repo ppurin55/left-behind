@@ -8,7 +8,7 @@ const hours = (iso) => Number(iso.slice(11, 13)) + Number(iso.slice(14, 16)) / 6
 const dayStr = (d) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
 
 let day = dayStr(new Date());
-let data = null, members = [], dayChart = null, medChart = null;
+let data = null, members = [], dayChart = null;
 
 async function load() {
   const to = day;
@@ -59,29 +59,6 @@ function render() {
     ...data.missed_exits.filter((m) => onDay(m.ts)).map((m) => ({ ts: m.ts, text: `${mname(m.member_id)}さんが${m.item_ids.map(name).join('、')}を忘れて出かけました`, warn: true })),
   ].sort((a, b) => b.ts.localeCompare(a.ts));
   $('log').innerHTML = rows.map((r) => `<li><span class="muted">${fmt.time(r.ts)}</span><span class="grow ${r.muted ? 'muted' : ''}" ${r.warn ? `style="color:${css('--warn')}"` : ''}>${esc(r.text)}</span></li>`).join('') || '<li class="muted">記録はありません</li>';
-
-  // 薬（時刻の通知がある物）を取った時刻の推移
-  const byItem = new Map();
-  for (const r of data.schedule_results) {
-    if (!byItem.has(r.item_id)) byItem.set(r.item_id, []);
-    if (r.taken_at) byItem.get(r.item_id).push({ x: r.date, y: hours(r.taken_at), status: r.status });
-  }
-  const dates = [];
-  for (let i = 6; i >= 0; i--) dates.push(dayStr(new Date(new Date(`${day}T00:00:00+09:00`).getTime() - i * 86400e3)));
-  const palette = [css('--accent'), css('--ok'), css('--late'), css('--warn')];
-  medChart?.destroy();
-  medChart = new Chart($('med-chart'), {
-    type: 'line',
-    data: { labels: dates, datasets: [...byItem].map(([id, d], k) => ({ label: name(id), data: d, borderColor: palette[k % 4], backgroundColor: palette[k % 4], spanGaps: true })) },
-    options: {
-      maintainAspectRatio: false, animation: false, parsing: { xAxisKey: 'x', yAxisKey: 'y' },
-      plugins: { legend: { labels: { color: css('--text') } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label} ${Math.floor(c.raw.y)}:${String(Math.round((c.raw.y % 1) * 60)).padStart(2, '0')}（${{ done: '済', late: '遅れ' }[c.raw.status] || ''}）` } } },
-      scales: {
-        x: { ticks: { callback: function (v) { return fmt.date(this.getLabelForValue(v)); }, color: css('--muted') }, grid: { color: css('--line') } },
-        y: { reverse: true, suggestedMin: 6, suggestedMax: 10, ticks: { stepSize: 1, callback: (v) => (Number.isInteger(v) ? `${v}時` : ''), color: css('--muted') }, grid: { color: css('--line') } },
-      },
-    },
-  });
 
   // 共用の物（「不明」はここで付け直せる）
   $('checkouts').innerHTML = data.checkouts.slice().reverse().map((c) => `<li><span class="muted">${fmt.date(c.taken_at)} ${fmt.time(c.taken_at)}</span>

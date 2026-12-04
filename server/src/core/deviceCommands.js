@@ -20,8 +20,6 @@ function createDeviceCommands({ db, alerts, registration }) {
     }
     const co = db.checkouts.open().filter((c) => c.state === 'waiting' || c.state === 'asking_all');
     if (co.length) return { matrix: 'WHO', blink: co.some((c) => c.state === 'asking_all') };
-    const sch = active('schedule');
-    if (sch.length) { const c = codesOf(sch); if (c.length) return { matrix: c[0], blink: true }; }
     const od = open.filter((a) => a.kind === 'checkout_overdue');
     if (od.length) { const c = codesOf(od); if (c.length) return { matrix: c[0], blink: false }; }
     const ds = open.filter((a) => a.kind === 'door_sensor');

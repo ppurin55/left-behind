@@ -18,10 +18,6 @@ function daysInput(days, idx) {
 function windowRow(w = { days: '1111100', start: '07:00', end: '09:00' }) {
   return `<div class="row win" style="margin:6px 0">${daysInput(w.days)}<input type="time" class="ws" value="${w.start}">〜<input type="time" class="we" value="${w.end}"><button type="button" class="rm">×</button></div>`;
 }
-function scheduleRow(s = { time: '08:00', tolerance_min: 30 }) {
-  return `<div class="row sch" style="margin:6px 0"><input type="time" class="st" value="${s.time}">前後<input type="number" class="tol" min="5" max="180" value="${s.tolerance_min}" style="width:5em">分<button type="button" class="rm">×</button></div>`;
-}
-
 function renderItems() {
   if (!state.items.length) { $('items').innerHTML = '<p class="muted">まだ登録した物はありません</p>'; return; }
   $('items').innerHTML = state.items.map((i) => `
@@ -35,9 +31,6 @@ function renderItems() {
         <div class="field">持ち出す時間帯（扉が開いた時、この間にトレイに残っていれば知らせる）
           <div class="wins">${i.carry_windows.map(windowRow).join('')}</div>
           <button type="button" class="add-win">時間帯を足す</button></div>
-        <div class="field">通知の時刻（この間に取られなければ知らせる。薬など）
-          <div class="schs">${i.schedules.map(scheduleRow).join('')}</div>
-          <button type="button" class="add-sch">時刻を足す</button></div>
         ${i.owner_member_id ? '' : `<label class="field">戻す時刻（共用の物。過ぎても戻らなければ知らせる）<input type="time" class="f-return" value="${i.return_by || ''}"></label>`}
         <div class="row" style="margin-top:10px"><button type="button" class="primary save">保存</button><button type="button" class="danger del">削除</button></div>
         <p class="muted">重さを測り直す時は、削除してから登録し直してください。</p>
@@ -114,7 +107,6 @@ $('items').addEventListener('click', async (e) => {
   const box = b.closest('details.item');
   const id = Number(box.dataset.id);
   if (b.classList.contains('add-win')) box.querySelector('.wins').insertAdjacentHTML('beforeend', windowRow());
-  if (b.classList.contains('add-sch')) box.querySelector('.schs').insertAdjacentHTML('beforeend', scheduleRow());
   if (b.classList.contains('rm')) b.parentElement.remove();
   if (b.classList.contains('del')) {
     if (!window.confirm('この物を削除しますか？')) return;
@@ -132,8 +124,6 @@ $('items').addEventListener('click', async (e) => {
         start: w.querySelector('.ws').value, end: w.querySelector('.we').value,
       }));
       await api('PUT', `/api/items/${id}/carry-windows`, wins);
-      const schs = [...box.querySelectorAll('.sch')].map((w) => ({ time: w.querySelector('.st').value, tolerance_min: Number(w.querySelector('.tol').value) }));
-      await api('PUT', `/api/items/${id}/schedules`, schs);
       toast('保存しました');
       b.blur(); conn.refresh();
     } catch (err) { toast(err.message || '保存できませんでした'); }

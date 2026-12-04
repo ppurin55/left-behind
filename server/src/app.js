@@ -12,7 +12,6 @@ const { createRegistration } = require('./core/registration');
 const { createMatcher } = require('./core/matcher');
 const { createPresence } = require('./core/presence');
 const { createExit } = require('./core/exit');
-const { createScheduler } = require('./core/scheduler');
 const { createCheckouts } = require('./core/checkouts');
 const { createDeviceCommands } = require('./core/deviceCommands');
 const { createPush } = require('./core/push');
@@ -36,19 +35,18 @@ function buildServices({ dbPath = ':memory:', clock = clockDefault, log, exec, w
   weightTracker.setHandlers({ registration, matcher });
   const presence = createPresence({ ...deps, exec: exec || require('./exec') });
   const exit = createExit({ ...deps, alerts, trayState, presence });
-  const scheduler = createScheduler({ ...deps, alerts });
   const checkouts = createCheckouts({ ...deps, alerts, presence });
   const deviceCmds = createDeviceCommands({ ...deps, alerts, registration });
   const push = createPush({ ...deps, webpush: webpush === undefined ? require('web-push') : webpush, vapidPath, subject: vapidSubject });
   push.wire();
 
   function tick(now = clock.now()) {
-    for (const f of [registration.tick, trayState.tick, exit.tick, scheduler.tick, checkouts.tick, alerts.tick]) {
+    for (const f of [registration.tick, trayState.tick, exit.tick, checkouts.tick, alerts.tick]) {
       try { f(now); } catch (e) { log.error('tick', e); }
     }
   }
 
-  return { db, bus, clock, settings, log, alerts, trayState, weightTracker, registration, matcher, presence, exit, scheduler, checkouts, deviceCmds, push, tick };
+  return { db, bus, clock, settings, log, alerts, trayState, weightTracker, registration, matcher, presence, exit, checkouts, deviceCmds, push, tick };
 }
 
 function buildApp(services, { production = false } = {}) {

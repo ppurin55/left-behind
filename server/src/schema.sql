@@ -27,18 +27,9 @@ CREATE TABLE IF NOT EXISTS carry_windows (
   days TEXT NOT NULL CHECK (length(days) = 7),
   start TEXT NOT NULL, end TEXT NOT NULL);
 
-CREATE TABLE IF NOT EXISTS schedules (
-  id INTEGER PRIMARY KEY,
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  time TEXT NOT NULL, tolerance_min INTEGER NOT NULL DEFAULT 30);
-
-CREATE TABLE IF NOT EXISTS schedule_results (
-  id INTEGER PRIMARY KEY,
-  schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
-  date TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending','done','late','missed')),
-  taken_at TEXT, alert_id INTEGER,
-  UNIQUE (schedule_id, date));
+-- 時刻の通知（薬など）は 2026-12-03 に削除した．古い DB に残っていれば消す
+DROP TABLE IF EXISTS schedule_results;
+DROP TABLE IF EXISTS schedules;
 
 CREATE TABLE IF NOT EXISTS tray_events (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
@@ -63,7 +54,7 @@ CREATE TABLE IF NOT EXISTS presence_log (
 
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('exit','schedule','checkout_who','checkout_overdue','door_sensor','tray_offline')),
+  kind TEXT NOT NULL CHECK (kind IN ('exit','checkout_who','checkout_overdue','door_sensor','tray_offline')),
   member_id INTEGER,
   item_ids TEXT NOT NULL DEFAULT '[]',
   door_event_id INTEGER, ref_id INTEGER,

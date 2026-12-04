@@ -72,7 +72,7 @@ test('鳴らし直しは同じ topic で、remind を付けて送る', async () 
   const s = setup();
   const a = addMember(s, 'A');
   s.push.subscribe(a.id, sub(1));
-  const al = s.alerts.create({ kind: 'schedule', member_id: a.id, ref_id: 1, message: '薬を飲みましたか' });
+  const al = s.alerts.create({ kind: 'checkout_overdue', member_id: a.id, ref_id: 1, message: '車のキーが戻っていません' });
   clock.advance(60); s.tick();
   await flush();
   assert.equal(s.webpush.sent.length, 2);
