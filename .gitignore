@@ -5,3 +5,4 @@ arduino/tray/config.h
 .DS_Store
 ~$*
 server/certs/
+arduino/door-test/config.h

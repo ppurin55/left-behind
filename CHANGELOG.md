@@ -15,6 +15,12 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## 部品ごとのテスト用スケッチを追加（2026-12-10）
+
+- 本番の `tray` は U177 がつながるまで「ERR」で止まるので，部品ごとに確かめるスケッチを2つ追加した．使い方は [arduino/TESTS.md](arduino/TESTS.md)．
+- `door-test`: U177 の代わりににせの重さを Mac へ送り，本物の扉センサーで開けた時にスマホへ警告が届くかを確かめる．
+- `scale-test`: U177 だけをつなぎ，I2C の検出（0x26），重さ表示，ゼロ合わせを確かめる．
+
 ## 扉センサーの開閉判定を実機に合わせる（2026-12-10）
 
 - `door-sniff` で SwitchBot開閉センサーの電波を実機で記録し，結果を [docs/door-sensor-notes.md](docs/door-sensor-notes.md) にまとめた．サービスデータのバイト3が `01`=閉，`03`=開で，仮の表の読み方（第1〜2ビット）が正しかった．
