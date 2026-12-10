@@ -1,6 +1,7 @@
 'use strict';
 // SwitchBot 開閉センサーの電波の解読（実装仕様書 9.5）
-// 【実機で確認】公開されている解析をもとにした仮の表。door-sniff の結果で直す。
+// 2026-12-10 に door-sniff の実機ログで確かめた（docs/door-sensor-notes.md）．
+// 例: 6460e4010024000cc1 = 閉 / 6460e403002a001241 = 開
 
 /** サービスデータ（UUID 0xFD3D）→ { model, open, stuck, battery } | null */
 function parseServiceData(buf) {
@@ -8,8 +9,8 @@ function parseServiceData(buf) {
   if (typeof buf === 'string') buf = Buffer.from(buf, 'hex');
   if (buf.length < 4) return null;
   if ((buf[0] & 0x7f) !== 0x64) return null;
-  const st = (buf[3] >> 1) & 0x03;
-  return { model: 'contact', battery: buf[2] & 0x7f, open: st !== 0, stuck: st === 3 };
+  const st = (buf[3] >> 1) & 0x03; // 0=閉, 1=開（実機で確認）, 2=開いたまま（公開資料）
+  return { model: 'contact', battery: buf[2] & 0x7f, open: st === 1 || st === 2, stuck: st === 2 };
 }
 
 /** メーカーデータ（会社ID 0x0969）→ 'aa:bb:cc:dd:ee:ff' | null */

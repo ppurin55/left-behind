@@ -288,9 +288,9 @@ struct Reading {          // 送る重さ
 struct DoorState {
   bool     seen;          // 一度でも受信したか
   bool     open;
-  bool     stuck;         // 開いたまま一定時間
+  bool     stuck;         // 開いたまま一定時間（バイト3の状態が2）
   uint8_t  battery;       // %
-  uint32_t openCount;     // 電波に回数があればその値，無ければR4が数えた値
+  uint32_t openCount;     // R4が数えた「閉→開」の回数（電波に回数は無い）
   unsigned long lastSeenMs;
   char     raw[64];       // サービスデータの16進文字列
 };
@@ -424,12 +424,12 @@ int  findServiceData(const uint8_t* adv, int len, uint16_t uuid, const uint8_t**
 1. `BLEDevice p = BLE.available();` が無効なら false．
 2. `uint8_t adv[62]; int n = p.advertisementData(adv, sizeof adv);`（スキャン応答が別で来る場合もあるので，来たもの全部を見る）
 3. `findServiceData(adv, n, 0xFD3D, &sd)` で，AD type `0x16` かつ先頭2バイトが `3D FD` のものを探し，その後ろをサービスデータとする．
-4. `doorDecode()` で解読．前回 `open=false` → 今回 `open=true`，または `openCount` が増えたら true を返す．
+4. `doorDecode()` で解読．前回 `open=false` → 今回 `open=true` なら true を返す（同じ電波が約0.1秒おきに何度も届くので，状態が変わった時だけ数える）．
 5. `lastSeenMs = millis()`，`raw` に16進で入れる．
-6. 電波に回数が無い場合，R4が「閉→開」の回数を `openCount` に数える．
+6. 電波に開閉の回数は無いので，R4が「閉→開」の回数を `openCount` に数える．
 7. 5分ごとに `BLE.stopScan(); BLE.scanForAddress(...)` でスキャンをやり直す（止まってしまう対策【実機で確認】）．
 
-`doorDecode()` の仮の表はコード仕様書4章と同じ（バイト0の下位7ビット=0x64，バイト2=電池，バイト3のビット1〜2=開閉）．【実機で確認】`door-sniff` で決める．
+`doorDecode()` の表はコード仕様書4章と同じ（バイト0の下位7ビット=0x64，バイト2の下位7ビット=電池，バイト3の第1〜2ビット=開閉）．2026-12-10 に `door-sniff` の実機ログで確かめた．結果は `docs/door-sensor-notes.md`．
 
 ### 4.5 link.h / link.cpp
 
@@ -843,8 +843,8 @@ checkReport(door)                // R4の解読と食い違えば log.warn
 function parseServiceData(buf) {
   if (!buf || buf.length < 4) return null;
   if ((buf[0] & 0x7f) !== 0x64) return null;
-  const st = (buf[3] >> 1) & 0x03;
-  return { model: 'contact', battery: buf[2] & 0x7f, open: st !== 0, stuck: st === 3 };
+  const st = (buf[3] >> 1) & 0x03; // 0=閉，1=開，2=開いたまま一定時間
+  return { model: 'contact', battery: buf[2] & 0x7f, open: st === 1 || st === 2, stuck: st === 2 };
 }
 ```
 
@@ -1083,7 +1083,7 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T13 | registration | 既存85g，新しく +88g | too_close |
 | T14 | registration | 不安定な報告のまま10秒 | unstable |
 | T15 | registration | 登録中にもう一度 start | BUSY |
-| T16 | doorParser | `64 00 95 02 …` | open=true, battery=21（0x95&0x7f） |
+| T16 | doorParser | 実機の `64 60 e4 01 00 24 00 0c c1` / `64 60 e4 03 00 2a 00 12 41` | 前者 open=false，後者 open=true，どちらも battery=100（0xe4&0x7f） |
 | T17 | doorParser | 先頭 `0x54` | null |
 | T18 | exit | 最初の open_count を受ける | 扉イベントにしない |
 | T19 | exit | open_count 238 → 239 | 扉イベント1件 |
@@ -1156,7 +1156,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 
 | 項目 | 直す場所 |
 | --- | --- |
-| 扉センサーの電波の形式，回数のバイトの有無 | 4.4，9.5，T16〜T17 |
+| 扉センサーの電波の形式，回数のバイトの有無（12/10確認済み: 回数のバイトは無い） | 4.4，9.5，T16〜T17 |
 | U177のレジスタ（特にゼロ合わせ） | 4.3 |
 | BLEのスキャンが止まらないか | 4.4 の手順7 |
 | 重さのばらつき（tolerance_g，stable_g） | 設定の初期値 |

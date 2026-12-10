@@ -27,9 +27,9 @@ struct Reading {        // 送る重さ
 struct DoorState {
   bool     seen;        // 一度でも受信したか
   bool     open;
-  bool     stuck;       // 開いたまま一定時間
+  bool     stuck;       // 開いたまま一定時間（バイト3の状態が2）
   uint8_t  battery;     // %
-  uint32_t openCount;   // R4 が数えた「閉→開」の回数（電波に回数があればその値に置き換える）
+  uint32_t openCount;   // R4 が数えた「閉→開」の回数（電波に回数は無い）
   unsigned long lastSeenMs;
   char     raw[64];     // サービスデータの16進文字列
 };
