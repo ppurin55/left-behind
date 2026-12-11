@@ -60,9 +60,6 @@ function createExit({ db, clock, bus, settings, alerts, trayState, presence, log
 
   function handleDoorOpened({ source, open_count = null, battery = null, ts, test = false }) {
     const now = new Date(ts);
-    // 扉を Mac で受けている時（DOOR_SOURCE=mac）は扉の報告に test が無いので，最後のトレイの報告で door-test かを見る
-    const last = trayState && trayState._state.lastReport;
-    test = test || !!(last && last.test === true);
     const items = db.items.active();
     const byId = new Map(items.map((i) => [i.id, i]));
     const sinceTake = iso(addSeconds(now, -settings.get('recent_take_s')));
