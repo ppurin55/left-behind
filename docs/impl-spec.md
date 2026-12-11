@@ -161,7 +161,7 @@ LOG_LEVEL=info          # debug にすると R4 の報告を毎回出す
 #define SERVER_HOST    "192.168.1.10"   // MacのIP．ルーターで固定しておく
 #define SERVER_PORT    3000
 #define DEVICE_ID      "tray-01"
-#define DOOR_ADDRESS   "aa:bb:cc:dd:ee:ff" // 扉センサー（小文字）
+#define DOOR_ADDRESS   "b0:e9:fe:80:42:3a" // 扉センサー（小文字）．door-sniff で調べた値（2026-12-10）
 #define USE_BLE        1                // 0 にすると扉を受けない（DOOR_SOURCE=mac の時）
 #define SCALE_ADDR     0x26
 ```
@@ -304,7 +304,22 @@ struct Command {          // Macからの指示
 
 ### 4.2 tray.ino
 
+UNO R4 WiFi は Wi-Fi と BLE を同時に使えず，一度 Wi-Fi を使うと無線モジュール（ESP32）を再起動するまで `BLE.begin()` が失敗する（2026-12-11 に実機で確認）．そのため `USE_BLE 1` の時は，ふだんは BLE で扉を待ち，送る時だけ Wi-Fi につなぎ，送ったら `AT+RESET` で ESP32 を再起動して BLE に戻る（約10秒．その間は扉の電波を受けられない）．
+
+| 送る時 | タイミング |
+| --- | --- |
+| 扉が開いた時，初めて扉の電波を受けた時 | すぐ |
+| 物を置いた時（安定値が `SEND_DELTA_G` 以上増えた） | すぐ |
+| 物を取った時（安定値が `SEND_DELTA_G` 以上減った） | 扉が開くまで最大15秒（`TAKE_HOLD_MS`）待ち，開かなければ送る．取ってすぐ扉を開けた時に「開」を受け損ねないため |
+| LED に警告を出している間 | 30秒（`LED_REFRESH_MS`）ごと |
+| それ以外 | 10分（`CHECKIN_MS`）ごと．Mac の `tray_offline_s`（1800秒）はこれより長くする |
+
+1回の Wi-Fi 接続で2回送り，1回目は重さだけ，2回目に扉を付ける（取った物を確定させてから扉を判定させるため）．Wi-Fi に15秒つながらない時や送信に失敗した時は，NET を出して10秒後に送り直す．ESP32 の再起動につられて R4 も再起動した時に送り直しを繰り返さないよう，EEPROM に印を残す．`USE_BLE 0`（扉を Mac で受ける）の時は，Wi-Fi につなぎっぱなしで2秒ごとに送る．
+
 ```cpp
+#include <WiFiS3.h>
+#include <ArduinoBLE.h>
+#include <EEPROM.h>
 #include "config.h"
 #include "types.h"
 #include "scale.h"
@@ -312,24 +327,108 @@ struct Command {          // Macからの指示
 #include "link.h"
 #include "matrix.h"
 
-Reading   reading;
-DoorState door;
+Reading   reading = {NAN, false, false};
+DoorState door = {};
 Command   cmd = {"", false, false};
 unsigned long lastScaleMs = 0, lastSendMs = 0, lastOkMs = 0;
-float lastSentStable = NAN;
-bool  doorPending = false;
+float    lastSentStable = NAN;
+bool     doorPending = false;
 uint32_t seq = 0;
+
+#if USE_BLE
+const unsigned long TAKE_HOLD_MS    = 15000;   // 物を取ってから、扉が開かなければ送るまでの時間
+const unsigned long LED_REFRESH_MS  = 30000;   // LED に警告を出している間、Mac の表示が変わったかを聞きに行く間隔
+const unsigned long CHECKIN_MS      = 600000;  // 何も無くても送る間隔（10分）．Mac の tray_offline_s はこれより長くする
+const unsigned long WIFI_CONNECT_MS = 15000;
+const unsigned long ESP_BOOT_MS     = 3000;
+const int           SENDS_PER_WIFI  = 2;       // Mac は安定した重さが2回続くと確定する
+const unsigned long SEND_GAP_MS     = 300;
+
+// ESP32 の再起動につられて R4 も再起動した時に、Mac へ送り直してまた再起動…を繰り返さないための印
+const int     EE_MAGIC = 0, EE_RESTARTING = 1;
+const uint8_t MAGIC = 0xA5;
+
+bool bleOn = false, lastSendOk = false, takeWaiting = false;
+unsigned long takeAtMs = 0, nextTryMs = 0;
+
+extern ModemClass modem;
+
+bool hasIp() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
+
+// ESP32 を再起動して Wi-Fi を止める（BLE を使えるようにする）
+void restartEsp() {
+  EEPROM.write(EE_RESTARTING, 1);
+  std::string res = "";
+  modem.write_nowait(std::string(PROMPT(_RESET)), res, CMD(_RESET));   // AT+RESET．返事を待たずに再起動する
+  unsigned long t0 = millis();
+  while (millis() - t0 < ESP_BOOT_MS) { matrixTick(millis()); delay(20); }
+  while (Serial2.available()) Serial2.read();   // 再起動中に ESP32 が出した文字を捨てる
+  while (Serial.available()) Serial.read();     // ESP32 の起動メッセージは R4 の Serial にも流れ込む
+}
+
+// BLE.begin() とスキャン開始．失敗したら ESP32 を再起動してやり直す（最大3回）
+void startBle() {
+  for (int i = 0; i < 3; i++) {
+    if (doorBegin(DOOR_ADDRESS)) { bleOn = true; EEPROM.write(EE_RESTARTING, 0); Serial.println("BLE: listening"); return; }
+    restartEsp();
+  }
+  Serial.println("BLE: gave up");
+}
+
+// 扉の情報を付けずに送る時に使う（weight だけ先に確定させる）
+const DoorState noDoor = {};
+
+// BLE を止めて Wi-Fi で Mac へ送り、ESP32 を再起動して BLE に戻る
+void sendViaWifi() {
+  if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
+  unsigned long t0 = millis();
+  lastSendMs = t0;
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }
+  bool ok = false;
+  if (hasIp()) {
+    for (int i = 0; i < SENDS_PER_WIFI; i++) {
+      if (i) delay(SEND_GAP_MS);
+      scaleSample();
+      Reading r = scaleCurrent();
+      if (r.valid) reading = r;
+      // 1回目は重さだけ、2回目に扉を付ける（取った物が確定してから扉を判定させるため）
+      bool last = i == SENDS_PER_WIFI - 1;
+      if (linkSend(++seq, millis(), reading, last ? door : noDoor, cmd)) {
+        ok = true;
+        if (reading.stable) lastSentStable = reading.weight_g;
+        if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; }
+      }
+    }
+  }
+  lastSendOk = ok;
+  Serial.println(ok ? "sent to Mac" : "send failed");
+  if (ok) { lastOkMs = millis(); doorPending = false; takeWaiting = false; }
+  else nextTryMs = millis() + 10000;
+  restartEsp();
+  startBle();
+}
+#endif
 
 void setup() {
   Serial.begin(115200);
   matrixBegin();
   matrixShow("INI", false);
-  while (!scaleBegin()) { matrixShow("ERR", true); delay(1000); }
-  linkBegin();                // Wi-Fi接続（つながるまで NET）
+  while (!scaleBegin()) {          // 計量ユニットがつながるまで待つ
+    matrixShow("ERR", true);
+    for (int i = 0; i < 10; i++) { matrixTick(millis()); delay(100); }
+  }
 #if USE_BLE
-  doorBegin(DOOR_ADDRESS);
-#endif
+  bool resumed = EEPROM.read(EE_MAGIC) == MAGIC && EEPROM.read(EE_RESTARTING) == 1;
+  EEPROM.write(EE_MAGIC, MAGIC);
   matrixShow("", false);
+  if (resumed) { lastSendOk = true; startBle(); }   // ESP32 の再起動につられて R4 も再起動した
+  else sendViaWifi();                                 // 最初に一度 Mac へ送ってから BLE で待つ
+#else
+  linkBegin();
+  matrixShow("", false);
+  lastOkMs = millis();
+#endif
 }
 
 void loop() {
@@ -337,37 +436,53 @@ void loop() {
 
   if (now - lastScaleMs >= SCALE_INTERVAL_MS) {
     lastScaleMs = now;
-    scaleSample();                       // 1回読んでリングバッファへ
+    scaleSample();
     reading = scaleCurrent();
   }
 
-#if USE_BLE
-  if (doorPoll(door)) doorPending = true;   // 閉→開 または 回数が増えた時 true
-#endif
-
   bool bigChange = reading.valid && reading.stable &&
                    (isnan(lastSentStable) || fabs(reading.weight_g - lastSentStable) >= SEND_DELTA_G);
+
+#if USE_BLE
+  static bool lastSeen = false;
+  if (doorPoll(door)) doorPending = true;            // 閉→開 になった
+  if (door.seen && !lastSeen) doorPending = true;    // 初めて電波を受けた．Mac に今の回数を覚えてもらう
+  lastSeen = door.seen;
+
+  bool put = bigChange && (isnan(lastSentStable) || reading.weight_g > lastSentStable);
+  if (bigChange && !put && !takeWaiting) { takeWaiting = true; takeAtMs = now; }   // 取った．扉が開くまで少し待つ
+  if (!bigChange) takeWaiting = false;                                             // 元の重さに戻った
+
+  bool due = doorPending || put ||
+             (takeWaiting && now - takeAtMs >= TAKE_HOLD_MS) ||
+             (cmd.matrix[0] && now - lastSendMs >= LED_REFRESH_MS) ||
+             now - lastSendMs >= CHECKIN_MS;
+  if (due && (long)(now - nextTryMs) >= 0) sendViaWifi();
+
+  if (!lastSendOk)          matrixShow("NET", false);
+  else if (!reading.valid)  matrixShow("ERR", true);
+  else                      matrixShow(cmd.matrix, cmd.blink);
+#else
   if (doorPending || bigChange || now - lastSendMs >= HEARTBEAT_MS) {
     lastSendMs = now;
-    if (linkSend(++seq, now, reading, door, cmd)) {   // 成功で cmd を更新
-      lastOkMs = now;
-      doorPending = false;
+    if (linkSend(++seq, now, reading, door, cmd)) {
+      lastOkMs = millis();
+      doorPending = false;                  // 届くまで毎回送る
       if (reading.stable) lastSentStable = reading.weight_g;
       if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; }
     }
   }
 
-  linkMaintain(now);                       // Wi-Fiが切れていれば10秒ごとにつなぎ直す
-  if (now - lastOkMs > NET_LOST_MS) matrixShow("NET", false);
-  else if (!reading.valid)          matrixShow("ERR", true);
-  else                              matrixShow(cmd.matrix, cmd.blink);
-  matrixTick(now);                         // 点滅
+  linkMaintain(now);
+  if (millis() - lastOkMs > NET_LOST_MS) matrixShow("NET", false);
+  else if (!reading.valid)               matrixShow("ERR", true);
+  else                                   matrixShow(cmd.matrix, cmd.blink);
+#endif
+  matrixTick(millis());
 }
 ```
 
-`delay()` は `setup()` の中だけで使う．
-
-（2026-12-11）上は `USE_BLE 0`（扉を Mac で受ける）の時の動き．`USE_BLE 1` の時は R4 が Wi-Fi と BLE を同時に使えないので，14章「R4 の Wi-Fi と BLE」のとおり，送る時だけ Wi-Fi につなぐ．
+`delay()` は `setup()` と，Wi-Fi への切り替え・ESP32 の再起動を待つ間だけで使う（待つ間も `matrixTick()` で LED の点滅を続ける）．
 
 ### 4.3 scale.h / scale.cpp（U177）
 
@@ -436,7 +551,7 @@ int  findServiceData(const uint8_t* adv, int len, uint16_t uuid, const uint8_t**
 ### 4.5 link.h / link.cpp
 
 ```cpp
-void linkBegin();                                // WiFi.begin()．つながるまで NET を出して待つ（最大30秒，その後は loop で再試行）
+void linkBegin();                                // WiFi.begin()．つながるまで NET を出して待つ（最大30秒，その後は loop で再試行）．USE_BLE 0 の時だけ使う
 void linkMaintain(unsigned long now);            // WiFi.status() != WL_CONNECTED なら 10秒ごとに WiFi.begin()
 bool linkSend(uint32_t seq, unsigned long uptime, const Reading& r, const DoorState& d, Command& out);
 ```
@@ -1147,12 +1262,12 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | --- | --- | --- |
 | 12/3〜12/5 | `door-sniff.ino` | 扉を開けると1秒以内にシリアルに変化が出る．アドレスと変わるバイトを `docs/door-sensor-notes.md` に記録 |
 | 〜12/8 | `scale.*`，`matrix.*`，`types.h` | 鍵・財布・イヤホンを10回ずつ載せて，ばらつきが±3g以内．LEDに WAL と出る |
-| 〜12/10 | `link.*`，`door.*`，`tray.ino`，`index.js`（最小），`routes/device.js`，`db.js`，`weightTracker` | Macのログに2秒ごとの報告が出る．扉を開けるとすぐ報告が来る |
+| 〜12/10 | `link.*`，`door.*`，`tray.ino`，`index.js`（最小），`routes/device.js`，`db.js`，`weightTracker` | 扉を開けるとすぐ報告が来る．物を置くとすぐ，取ると15秒以内に報告が来る（`USE_BLE 0` の時は2秒ごと） |
 | 〜12/13 | `matcher`，`registration`，`trayState`，`exit`，`presence`，`alerts`，`deviceCommands`，テスト T01〜T33，T41〜T43 | `npm test` が通る．fake-tray の `leave-with-key` で LED に WAL が点滅 |
 | 〜12/16 | `public/` 一式（`sw.js`，`manifest.webmanifest` を含む），`routes/api.js`，`checkouts`，`push`，HTTPS（2.4），テスト T38〜T40，T44〜T52 | スマホで登録して，ページを閉じた状態で扉を開けると，自分のスマホにだけ通知が届く |
 | 12/17〜12/19 | 結合テスト | 11.1 のシナリオを実機で行い，結果を `docs/test-results.md` に表で残す |
 
-**Wi-FiとBLEが同時に動かなかった時**：`USE_BLE 0` で書き込み，`.env` を `DOOR_SOURCE=mac` にする．`door.*` は残しておく．
+**Wi-FiとBLEの切り替え（4.2）がうまく動かなかった時**：`USE_BLE 0` で書き込み，`.env` を `DOOR_SOURCE=mac` にする．`door.*` は残しておく．（2026-12-11: 同時には動かないと分かり，4.2 の切り替え方式にした）
 
 ## 13. 実機で決めること（この文書を直す所）
 
@@ -1180,7 +1295,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | API | `GET /api/checkouts/:id/candidates`（名前の候補）を足した．`POST /api/items/register` は 202 を返す |
 | 時刻の通知（削除） | 必須機能から外したので，`scheduler.js`，`schedules`・`schedule_results` テーブル，`PUT /api/items/:id/schedules`，ホームの「今日の時刻の通知」，履歴の折れ線グラフ，テスト T34〜T37 を削除した（2026-12-03）．古い DB のテーブルと警告は起動時に消す |
 | exit 警告の物の一部が取られた時 | 警告は消さず，残りの物だけの文に書き換える．全部取られたら `item_taken` で消す |
-| 扉センサーの回数 | 電波の中の回数のバイトが分かるまでは，R4 が「閉→開」を数えた値を `open_count` として送る |
+| 扉センサーの回数 | 電波に開閉の回数は入っていない（2026-12-10 に実機で確認．バイト5は「最後に人の動きを検知してからの秒数」）ので，R4 が「閉→開」を数えた値を `open_count` として送る |
 | U177 の本体LED | 起動時に消す（レジスタ 0x30 に 0,0,0） |
 | テストの実行 | `node --test test/*.test.js`（Node 22 はフォルダ指定で動かないため） |
 | 通知（Web Push） | 2.4，9.13，10.3 のとおり実装した（2026-12-03）．`buildServices({ webpush })` で web-push を差し替えられる（テストは偽物，`null` で通知なし）．HTTPS と HTTP の両方に WebSocket をつなぐ |

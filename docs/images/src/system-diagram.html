@@ -50,7 +50,7 @@
 <text x="270" y="996" text-anchor="middle" class="s">玄関の扉に貼る</text>
 <line x1="170" y1="880" x2="170" y2="774" stroke="#0f766e" stroke-width="4" stroke-dasharray="3 0" marker-end="url(#ag)"/>
 <text x="192" y="828" class="lab b" fill="#0f766e">BLE（広告を受信）</text>
-<text x="192" y="856" class="lab" fill="#0f766e">開閉・回数・電池</text>
+<text x="192" y="856" class="lab" fill="#0f766e">開閉・電池（Wi-Fiと交互に使う）</text>
 
 <!-- Mac -->
 <rect x="700" y="420" width="320" height="380" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>
@@ -66,9 +66,10 @@
 
 <!-- R4 <-> Mac -->
 <line x1="440" y1="610" x2="694" y2="610" stroke="#2563eb" stroke-width="4" marker-end="url(#ab)"/>
-<text x="486" y="530" class="lab b" fill="#1d4ed8">HTTP POST（JSON）</text>
-<text x="486" y="556" class="lab" fill="#1d4ed8">/api/device/report</text>
-<text x="486" y="582" class="lab" fill="#1d4ed8">2秒ごと＋変化した時</text>
+<text x="486" y="504" class="lab b" fill="#1d4ed8">HTTP POST（JSON）</text>
+<text x="486" y="530" class="lab" fill="#1d4ed8">/api/device/report</text>
+<text x="486" y="556" class="lab" fill="#1d4ed8">送る時だけWi-Fiに切替</text>
+<text x="486" y="582" class="lab" fill="#1d4ed8">変化した時と10分ごと</text>
 <line x1="694" y1="690" x2="446" y2="690" stroke="#2563eb" stroke-width="4" stroke-opacity=".75" marker-end="url(#ab)"/>
 <text x="486" y="724" class="lab b" fill="#1d4ed8">レスポンス</text>
 <text x="486" y="750" class="lab" fill="#1d4ed8">LEDの表示・点滅，</text>
