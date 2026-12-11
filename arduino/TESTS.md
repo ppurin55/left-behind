@@ -24,7 +24,7 @@ R4 は Wi-Fi と Bluetooth（BLE）を同時に使えない（同時に使うと
    ESP32 restart -> BLE (serial monitor may disconnect for a few seconds)
    BLE: listening for the door sensor
    ```
-   `BLE: listening…` が出たら扉センサーを待っている．`BLE.begin() failed` が続いて `BLE: gave up` と出たら，そのログを教えてください．
+   `BLE: listening…` が出たら扉センサーを待っている．ESP32 の起動メッセージを `p`・`t`・`d` と取り違えないよう，再起動の後3秒間はシリアルモニタからの文字を受け付けない．`BLE.begin() failed` が続いて `BLE: gave up` と出たら，そのログを教えてください．
 5. 扉を一度開け閉めする．センサーは操作した時しか電波を出さないので，それまで画面は「扉センサー 未受信」のままでよい．シリアルに `OPEN`・`CLOSE` が出て Mac へ送られると，画面が「通信中」になる．R4 を起動して最初の「開」は数えない．
 6. スマホの「物の登録」で名前（例: 鍵）・持ち主（自分）・略号（例: KEY）を入れて「登録する」を押し，シリアルモニタから `p` を送る（にせの重さ +50g）．
 7. 扉を開ける（持ち出す時間帯の設定は要らない）．期待される動き:

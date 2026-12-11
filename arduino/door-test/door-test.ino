@@ -44,6 +44,10 @@ DoorState door = {};
 Command   cmd = {"", false, false};
 bool lastOpen = false, lastSeen = false, pending = false, lastSendOk = false, bleOn = false;
 unsigned long nextTryMs = 0;   // 送れなかった時は10秒あけてやり直す
+// ESP32 が再起動する時の起動メッセージ（ESP-ROM:… など）が R4 の Serial に流れ込み，その中の p / t / d を
+// キー入力と取り違えていた（2026-12-11 実機ログ）．再起動からしばらくの間に届いた文字は捨てる．
+unsigned long ignoreSerialUntil = 0;
+const unsigned long IGNORE_AFTER_BOOT_MS = 3000;
 uint32_t seq = 0;
 char lastMatrix[8] = "?";
 
@@ -59,6 +63,7 @@ void showMatrix() {
 void handleSerial() {
   while (Serial.available()) {
     char c = Serial.read();
+    if ((long)(millis() - ignoreSerialUntil) < 0) continue;   // ESP32 の起動メッセージ
     if (c == 'p')      { fakeWeight += ITEM_G; pending = true; printTime(); Serial.print("PUT  weight="); Serial.println(fakeWeight, 1); }
     else if (c == 't') { fakeWeight -= ITEM_G; pending = true; printTime(); Serial.print("TAKE weight="); Serial.println(fakeWeight, 1); }
     else if (c == 'w') { printTime(); Serial.print("weight="); Serial.println(fakeWeight, 1); }
@@ -84,6 +89,8 @@ void restartEsp() {
   modem.write_nowait(std::string(PROMPT(_RESET)), res, CMD(_RESET));   // AT+RESET．返事を待たずに再起動する
   delay(ESP_BOOT_MS);
   while (Serial2.available()) Serial2.read();   // 再起動中に ESP32 が出した文字を捨てる
+  while (Serial.available()) Serial.read();
+  ignoreSerialUntil = millis() + IGNORE_AFTER_BOOT_MS;
 }
 
 bool hasIp() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
@@ -94,7 +101,8 @@ void startBle() {
     if (doorBegin(DOOR_ADDRESS)) {
       bleOn = true;
       EEPROM.write(EE_RESTARTING, 0);
-      printTime(); Serial.println("BLE: listening for the door sensor");
+      ignoreSerialUntil = millis() + IGNORE_AFTER_BOOT_MS;
+      printTime(); Serial.println("BLE: listening for the door sensor (keys are ignored for 3 s)");
       return;
     }
     printTime(); Serial.println("-> restart ESP32 and retry");
