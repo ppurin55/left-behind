@@ -44,6 +44,9 @@ DoorState door = {};
 Command   cmd = {"", false, false};
 bool lastOpen = false, lastSeen = false, pending = false, lastSendOk = false, bleOn = false;
 unsigned long nextTryMs = 0;   // 送れなかった時は10秒あけてやり直す
+unsigned long lastSendMs = 0;
+// LED に警告を出している間は，Mac の表示が変わったか（「出かけない」・物を取った・確認など）をこの間隔で聞きに行く
+const unsigned long LED_REFRESH_MS = 30000;
 // ESP32 が再起動する時の起動メッセージ（ESP-ROM:… など）が R4 の Serial に流れ込み，その中の p / t / d を
 // キー入力と取り違えていた（2026-12-11 実機ログ）．再起動からしばらくの間に届いた文字は捨てる．
 unsigned long ignoreSerialUntil = 0;
@@ -115,6 +118,7 @@ void startBle() {
 void sendViaWifi() {
   if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
   unsigned long t0 = millis();
+  lastSendMs = t0;
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }   // IP が付くまで待つ
   printTime();
@@ -184,7 +188,8 @@ void loop() {
     lastSeen = true;
   }
 
-  // 扉が開いた時・重さを変えた時だけ送る
+  // 扉が開いた時・重さを変えた時に送る．LED に警告を出している間は30秒ごとにも送り，消えたかを確かめる
+  if (cmd.matrix[0] && millis() - lastSendMs >= LED_REFRESH_MS) pending = true;
   if (pending && (long)(millis() - nextTryMs) >= 0) sendViaWifi();
 
   showMatrix();
