@@ -5,7 +5,7 @@ const { setup, addItem, clock } = require('./helpers');
 
 function ready() { const s = setup(); s.put(100); return s; }
 
-test('T09 10秒以内に置けば登録できる', () => {
+test('T09 時間内に置けば登録できる', () => {
   const s = ready();
   s.registration.start({ name: '財布', code: 'WAL' });
   clock.advance(3); s.put(185);
@@ -19,7 +19,7 @@ test('T09 10秒以内に置けば登録できる', () => {
 test('T10 置かなければ時間切れ', () => {
   const s = ready();
   s.registration.start({ name: '財布', code: 'WAL' });
-  clock.advance(11); s.tick();
+  clock.advance(s.settings.get('register_timeout_s') + 1); s.tick();
   assert.equal(s.of('register.failed')[0].reason, 'timeout');
 });
 
@@ -27,7 +27,7 @@ test('T11 軽すぎる', () => {
   const s = ready();
   s.registration.start({ name: 'メモ', code: 'MEM' });
   s.put(103);
-  clock.advance(11); s.tick();
+  clock.advance(s.settings.get('register_timeout_s') + 1); s.tick();
   assert.equal(s.of('register.failed')[0].reason, 'too_light');
 });
 
@@ -48,11 +48,11 @@ test('T13 登録済みの物と重さが近すぎる', () => {
   assert.match(f.message, /財布/);
 });
 
-test('T14 安定しないまま10秒', () => {
+test('T14 安定しないまま時間切れ', () => {
   const s = ready();
   s.registration.start({ name: '財布', code: 'WAL' });
   s.report(150, false);
-  clock.advance(11); s.tick();
+  clock.advance(s.settings.get('register_timeout_s') + 1); s.tick();
   assert.equal(s.of('register.failed')[0].reason, 'unstable');
 });
 
