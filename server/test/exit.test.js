@@ -54,6 +54,35 @@ test('T21 時間帯の外では知らせない', () => {
   assert.equal(exitAlerts(s).length, 0);
 });
 
+test('door-test の報告（test: true）は時間帯の外でも知らせる', () => {
+  const { s, A, B } = family('2026-12-10T10:00:00+09:00');
+  s.report(127, true, { open: true, open_count: 200, test: true });
+  assert.equal(s.of('door.event')[0].result, 'notified');
+  assert.deepEqual(exitAlerts(s).map((a) => a.member_id), [A.id, B.id]);
+});
+
+test('door-test の報告（test: true）は時間帯を設定していない物でも知らせる', () => {
+  const s = setup();
+  const A = addMember(s, 'A');
+  addItem(s, { name: '鍵', code: 'KEY', weight_g: 50, owner: A.id });
+  s.put(150);
+  s.report(150, true, { open: false, open_count: 0, test: true });
+  s.report(150, true, { open: true, open_count: 1, test: true });
+  assert.equal(s.of('door.event')[0].result, 'notified');
+  assert.equal(exitAlerts(s)[0].message, '鍵がトレイに残っています');
+});
+
+test('test が無い報告では時間帯を設定していない物は知らせない（本番の動き）', () => {
+  const s = setup();
+  const A = addMember(s, 'A');
+  addItem(s, { name: '鍵', code: 'KEY', weight_g: 50, owner: A.id });
+  s.put(150);
+  s.report(150, true, { open: false, open_count: 0 });
+  s.report(150, true, { open: true, open_count: 1 });
+  assert.equal(s.of('door.event')[0].result, 'no_target');
+  assert.equal(exitAlerts(s).length, 0);
+});
+
 test('T22 直前に鍵を取った人にだけ、その人の物を知らせる', () => {
   const { s, A } = family();
   s.put(97); // 鍵 -30
