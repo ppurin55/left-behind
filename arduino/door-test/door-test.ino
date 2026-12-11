@@ -2,10 +2,12 @@
 // U177 の代わりに「にせの重さ」を Mac へ送る．扉センサーの電波は本物を R4 で受ける．
 // トレイに持ち出す物が残っている状態を作り，扉を開けるとスマホに警告が届くことを確かめる．
 //
-// R4 は Wi-Fi と BLE を同時に使えない（BLE.begin() failed になる）ので，交互に切り替える:
-//   BLE で扉センサーを待つ（最長 BLE_LISTEN_MS）→ BLE を止めて Wi-Fi につなぎ Mac へ送る → Wi-Fi を切って BLE に戻る
-//   扉が開いた時と p / t を送った時は，待ち時間の途中でもすぐ Wi-Fi に切り替えて送る．
-//   Wi-Fi の間（数秒）は扉センサーの電波を受けられない．
+// R4 は Wi-Fi と BLE を同時に使えない．しかも一度 Wi-Fi を使うと，無線モジュール（ESP32）を再起動するまで
+// BLE.begin() が失敗する（2026-12-11 の実機ログ）．そこで:
+//   ふだんは BLE で扉センサーを待つ → 扉が開いた時・p / t / d を送った時だけ Wi-Fi につないで Mac へ送る
+//   → ESP32 を再起動（AT+RESET）して BLE に戻る．
+//   R4 の USB も ESP32 を通るので，再起動のたびにシリアルモニタが数秒切れる．その間と Wi-Fi の間は扉の電波を受けられない．
+//   Mac へは扉・重さが変わった時しか送らないので，テスト中は設定画面の「トレイの通信切れ（秒）」を大きくしておく．
 //
 // シリアルモニタ（115200bps，改行なしでも可）から送る文字:
 //   p … 物を置く（にせの重さ +50g）．画面の「物の登録」で「登録する」を押してから送る
@@ -18,6 +20,7 @@
 // 本番の tray と同じ door.cpp / link.cpp / matrix.cpp を使う（tray からのコピー．直す時は両方直す）．
 #include <WiFiS3.h>
 #include <ArduinoBLE.h>
+#include <EEPROM.h>
 #include "config.h"
 #include "types.h"
 #include "door.h"
@@ -27,16 +30,20 @@
 const float BASE_G = 100.0;   // 空のトレイの重さ（にせ）
 const float ITEM_G = 50.0;    // p / t で増減する重さ
 
-const unsigned long BLE_LISTEN_MS   = 15000;  // BLE で扉センサーを待つ最長の時間．過ぎたら Mac へ送りに行く
 const unsigned long WIFI_CONNECT_MS = 15000;  // Wi-Fi につながるまで待つ最長の時間
 const int           SENDS_PER_WIFI  = 2;      // 1回の Wi-Fi で送る回数（Mac は安定した重さが2回続くと確定する）
 const unsigned long SEND_GAP_MS     = 300;
+const unsigned long ESP_BOOT_MS     = 3000;   // ESP32 の再起動を待つ時間
+
+// ESP32 の再起動で R4 まで再起動した時のために，にせの重さを EEPROM に残す
+const int     EE_MAGIC = 0, EE_RESTARTING = 1, EE_WEIGHT = 4;
+const uint8_t MAGIC = 0xD7;
 
 float fakeWeight = BASE_G;
 DoorState door = {};
 Command   cmd = {"", false, false};
 bool lastOpen = false, lastSeen = false, pending = false, lastSendOk = false, bleOn = false;
-unsigned long bleStartMs = 0;
+unsigned long nextTryMs = 0;   // 送れなかった時は10秒あけてやり直す
 uint32_t seq = 0;
 char lastMatrix[8] = "?";
 
@@ -65,37 +72,40 @@ void handleSerial() {
   }
 }
 
-// R4 の BLE.end() は無線モジュール（ESP32）側の BLE を止めないので，2回目の BLE.begin() が失敗する．
-// また WiFi.end() は切断するだけで Wi-Fi 自体は動いたまま．そこで AT コマンドで直接止める．
 extern ModemClass modem;
 
-void bleOff() {
-  BLE.stopScan();
-  BLE.end();
+// ESP32 を再起動して Wi-Fi を止める（BLE を使えるようにする）
+void restartEsp() {
+  EEPROM.put(EE_WEIGHT, fakeWeight);
+  EEPROM.write(EE_RESTARTING, 1);   // R4 も再起動したら setup で分かるように
+  printTime(); Serial.println("ESP32 restart -> BLE (serial monitor may disconnect for a few seconds)");
+  Serial.flush();
   std::string res = "";
-  bool ok = modem.write(std::string(PROMPT(_HCI_END)), res, CMD(_HCI_END));   // ESP32 側の BLE を止める
-  if (!ok) Serial.println("HCIEND failed");
-}
-
-void wifiOff() {
-  WiFi.end();
-  std::string res = "";
-  bool ok = modem.write(std::string(PROMPT(_MODE)), res, "%s%d\r\n", CMD_WRITE(_MODE), 0);   // Wi-Fi を止める（WIFI_MODE_NULL）
-  if (!ok) Serial.println("WIFIMODE=0 failed");
+  modem.write_nowait(std::string(PROMPT(_RESET)), res, CMD(_RESET));   // AT+RESET．返事を待たずに再起動する
+  delay(ESP_BOOT_MS);
+  while (Serial2.available()) Serial2.read();   // 再起動中に ESP32 が出した文字を捨てる
 }
 
 bool hasIp() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
 
+// BLE.begin() とスキャン開始．失敗したら ESP32 を再起動してやり直す（最大3回）
 void startBle() {
-  doorBegin(DOOR_ADDRESS);   // BLE.begin() とスキャン開始．失敗すると "BLE.begin() failed" と出る
-  bleOn = true;
-  bleStartMs = millis();
-  printTime(); Serial.println("BLE: listening for the door sensor");
+  for (int i = 0; i < 3; i++) {
+    if (doorBegin(DOOR_ADDRESS)) {
+      bleOn = true;
+      EEPROM.write(EE_RESTARTING, 0);
+      printTime(); Serial.println("BLE: listening for the door sensor");
+      return;
+    }
+    printTime(); Serial.println("-> restart ESP32 and retry");
+    restartEsp();
+  }
+  printTime(); Serial.println("BLE: gave up (press the reset button)");
 }
 
-// BLE を止めて Wi-Fi で Mac へ送り，Wi-Fi を切って BLE に戻る
+// BLE を止めて Wi-Fi で Mac へ送り，ESP32 を再起動して BLE に戻る
 void sendViaWifi() {
-  if (bleOn) { bleOff(); bleOn = false; }
+  if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
   unsigned long t0 = millis();
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }   // IP が付くまで待つ
@@ -103,6 +113,7 @@ void sendViaWifi() {
   if (!hasIp()) {
     Serial.println("WiFi: could not connect");
     lastSendOk = false;
+    nextTryMs = millis() + 10000;
   } else {
     Serial.print("WiFi: "); Serial.print(WiFi.localIP()); Serial.print("  ("); Serial.print(millis() - t0); Serial.println(" ms)");
     bool ok = false;
@@ -113,6 +124,7 @@ void sendViaWifi() {
     }
     lastSendOk = ok;
     printTime(); Serial.println(ok ? "sent to Mac" : "send failed (is the server running?)");
+    if (!ok) nextTryMs = millis() + 10000;
     if (ok) {
       pending = false;
       if (cmd.tare) { Serial.println("tare requested (ignored: fake weight)"); cmd.tare = false; }
@@ -122,8 +134,8 @@ void sendViaWifi() {
       }
     }
   }
-  wifiOff();
   showMatrix();
+  restartEsp();
   startBle();
 }
 
@@ -134,15 +146,26 @@ void setup() {
   matrixBegin();
   matrixShow("INI", false);
   linkTestMode = true;   // Mac に持ち出す時間帯を見ないよう伝える（テスト用）
-  Serial.println("door-test: fake weight, real door sensor (switching BLE <-> WiFi)");
+  Serial.println("door-test: fake weight, real door sensor (BLE, WiFi only when sending)");
   Serial.println("keys: p=put +50g  t=take -50g  d=door open (manual)  w=weight");
-  sendViaWifi();         // 最初に一度 Mac へ送り（重さを覚えてもらう），その後 BLE で待つ
+  bool resumed = EEPROM.read(EE_MAGIC) == MAGIC && EEPROM.read(EE_RESTARTING) == 1;
+  if (resumed) {
+    // ESP32 の再起動につられて R4 も再起動した．重さを戻し，Mac へは送らずに BLE で待つ
+    EEPROM.get(EE_WEIGHT, fakeWeight);
+    lastSendOk = true;
+    Serial.print("resumed after ESP32 restart  weight="); Serial.println(fakeWeight, 1);
+    startBle();
+  } else {
+    EEPROM.write(EE_MAGIC, MAGIC);
+    sendViaWifi();       // 最初に一度 Mac へ送り（重さを覚えてもらう），ESP32 を再起動して BLE で待つ
+  }
 }
 
 void loop() {
   handleSerial();
 
   if (doorPoll(door)) pending = true;          // 閉→開 になった
+  if (door.seen && !lastSeen) pending = true;  // 初めて電波を受けた．Mac に今の回数を覚えてもらう
   if (door.seen && (!lastSeen || door.open != lastOpen)) {
     printTime();
     Serial.print(door.open ? "OPEN " : "CLOSE");
@@ -153,8 +176,8 @@ void loop() {
     lastSeen = true;
   }
 
-  // 扉が開いた時・重さを変えた時はすぐ，それ以外は BLE_LISTEN_MS ごとに送る
-  if (pending || millis() - bleStartMs >= BLE_LISTEN_MS) sendViaWifi();
+  // 扉が開いた時・重さを変えた時だけ送る
+  if (pending && (long)(millis() - nextTryMs) >= 0) sendViaWifi();
 
   showMatrix();
   matrixTick(millis());

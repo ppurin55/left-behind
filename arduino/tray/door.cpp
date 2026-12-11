@@ -12,14 +12,15 @@ static void startScan() {
   lastScanMs = millis();
 }
 
-void doorBegin(const char* address) {
+bool doorBegin(const char* address) {
   target = String(address);
   target.toLowerCase();
   if (!BLE.begin()) {
     Serial.println("BLE.begin() failed");
-    return;
+    return false;
   }
   startScan();
+  return true;
 }
 
 // AD 構造（長さ, 種類, データ…）を順に見て、16bit UUID のサービスデータを探す
