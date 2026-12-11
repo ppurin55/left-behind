@@ -15,6 +15,13 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## 12/10〜12/11 の実機テストの結果を全仕様書に反映（2026-12-11）
+
+- 仕様書第2版（[docs/spec/v2.md](docs/spec/v2.md)）: 扉センサーの電波に開いた回数は無く，R4が「閉→開」を数えること，R4がWi-FiとBluetoothを切り替えて使うこと，R4→Macの送るタイミング（扉・物を置いた時はすぐ，物を取った時は最大15秒待つ，LED警告中は30秒ごと，ほかは10分ごと），トレイの通信切れを30分とすることを書いた．10章の「実機で確かめること」に確認結果を足した．
+- コード仕様書（[docs/code-spec.md](docs/code-spec.md)）: 3章の `loop()` の流れと通信の約束を切り替え方式に書き換え，`tray_offline_s`（1800），`register_timeout_s`（25）の既定値，door-test の `"test": true` を反映した．
+- 実装仕様書（[docs/impl-spec.md](docs/impl-spec.md)）: 4.2 を今の `tray.ino` に合わせ，送るタイミングの表を足した．`config.example.h` の扉センサーのアドレス，12〜14章の関係する所も直した．
+- 購入部品リスト・システム構成図（通信）: 「開いた回数」を外し，Wi-FiとBluetoothを切り替えて使うことを書いた．買う物は変わらない．
+
 ## トレイも送る時だけ Wi-Fi にする（2026-12-11）
 
 - 本番の `tray` も door-test と同じく，ふだんは BLE で扉を待ち，送る時だけ Wi-Fi につないで，送ったら無線モジュール（ESP32）を再起動して BLE に戻る．
