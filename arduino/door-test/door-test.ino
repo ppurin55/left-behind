@@ -65,6 +65,27 @@ void handleSerial() {
   }
 }
 
+// R4 の BLE.end() は無線モジュール（ESP32）側の BLE を止めないので，2回目の BLE.begin() が失敗する．
+// また WiFi.end() は切断するだけで Wi-Fi 自体は動いたまま．そこで AT コマンドで直接止める．
+extern ModemClass modem;
+
+void bleOff() {
+  BLE.stopScan();
+  BLE.end();
+  std::string res = "";
+  bool ok = modem.write(std::string(PROMPT(_HCI_END)), res, CMD(_HCI_END));   // ESP32 側の BLE を止める
+  if (!ok) Serial.println("HCIEND failed");
+}
+
+void wifiOff() {
+  WiFi.end();
+  std::string res = "";
+  bool ok = modem.write(std::string(PROMPT(_MODE)), res, "%s%d\r\n", CMD_WRITE(_MODE), 0);   // Wi-Fi を止める（WIFI_MODE_NULL）
+  if (!ok) Serial.println("WIFIMODE=0 failed");
+}
+
+bool hasIp() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
+
 void startBle() {
   doorBegin(DOOR_ADDRESS);   // BLE.begin() とスキャン開始．失敗すると "BLE.begin() failed" と出る
   bleOn = true;
@@ -74,12 +95,12 @@ void startBle() {
 
 // BLE を止めて Wi-Fi で Mac へ送り，Wi-Fi を切って BLE に戻る
 void sendViaWifi() {
-  if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
+  if (bleOn) { bleOff(); bleOn = false; }
   unsigned long t0 = millis();
   WiFi.begin(WIFI_SSID, WIFI_PASS);
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }
+  while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }   // IP が付くまで待つ
   printTime();
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!hasIp()) {
     Serial.println("WiFi: could not connect");
     lastSendOk = false;
   } else {
@@ -101,7 +122,7 @@ void sendViaWifi() {
       }
     }
   }
-  WiFi.end();
+  wifiOff();
   showMatrix();
   startBle();
 }

@@ -11,13 +11,14 @@ R4 は Wi-Fi と Bluetooth（BLE）を同時に使えない（同時に使うと
 - ふだんは BLE で扉センサーを待つ（最長15秒）．
 - 扉が開いた時，`p`・`t`・`d` を送った時，15秒たった時に，BLE を止めて Wi-Fi につなぎ，Mac へ2回送ってから Wi-Fi を切って BLE に戻る．
 - Wi-Fi の間（つながるまでの数秒）は扉センサーの電波を受けられない．Mac へ届くのも15秒おき程度になる．
+- R4 の `BLE.end()`・`WiFi.end()` だけでは無線モジュール（ESP32）側の BLE と Wi-Fi が止まらず，2回目の `BLE.begin()` が失敗する．そのため AT コマンド（`AT+HCIEND`，`AT+WIFIMODE=0`）で直接止めてから切り替える．
 
 1. `arduino/tray/config.h` を `arduino/door-test/` にコピーする（中身は同じでよい．`USE_BLE` は `1`）．
 2. Mac でサーバを起動する（`cd server && npm start`）．スマホは家のWi-Fiにつないでおく．
 3. スマホの設定画面で「トレイの通信切れ（秒）」を `60`，「登録で置くまでの時間（秒）」を `30` にする（Mac へ届く間隔が長くなるため．テストが終わったら 10 に戻す）．
 4. Arduino IDE で `door-test` を開いて書き込み，シリアルモニタを 115200bps で開く．期待される出力:
    ```
-   WiFi: 192.168.x.x  (3000 ms)
+   WiFi: 192.168.x.x  (3000 ms)   ← 0.0.0.0 ではなく家の IP が出る
    sent to Mac
    BLE: listening for the door sensor
    ```
