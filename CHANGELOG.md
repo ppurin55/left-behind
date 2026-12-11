@@ -15,6 +15,12 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## door-test では持ち出す時間帯なしで通知する（2026-12-11）
+
+- `door-test` は Mac への報告に `"test": true` を付け，Mac はその時だけ持ち出す時間帯を見ずに外出の判定をする．時間帯を設定しなくても，扉を開ければ通知が来る．
+- 本番の `tray` は付けないので，本番の判定は変わらない．持ち主・在宅・5分の間隔・帰宅の判定はテストでもそのまま．
+- [arduino/TESTS.md](arduino/TESTS.md) の手順から時間帯の設定を外し，実装仕様書14章に追記した．
+
 ## 部品ごとのテスト用スケッチを追加（2026-12-10）
 
 - 本番の `tray` は U177 がつながるまで「ERR」で止まるので，部品ごとに確かめるスケッチを2つ追加した．使い方は [arduino/TESTS.md](arduino/TESTS.md)．

@@ -25,6 +25,7 @@ module.exports = function deviceRoutes({ bus, clock, settings, deviceCmds, weigh
       bus.emit('door.reading', {
         source: 'r4', open: !!b.door.open, open_count: Number.isInteger(b.door.open_count) ? b.door.open_count : null,
         battery: Number.isInteger(b.door.battery) ? b.door.battery : null, seen_ms: b.door.seen_ms ?? null, raw: b.door.raw ?? null, ts: now,
+        test: b.test === true, // door-test スケッチだけが送る．持ち出す時間帯を見ずに判定する
       });
     }
     const cmd = deviceCmds.forTray(now);

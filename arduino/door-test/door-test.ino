@@ -9,6 +9,7 @@
 //   w … 今のにせの重さを表示
 // LED マトリクス: Mac が返した表示（例: 警告中は物の略号が点滅）．Mac の指示が空で扉が開いている時は「OPN」．
 //   Mac に届かない時は「NET」．
+// Mac への報告に "test": true を付けるので，持ち出す時間帯を設定していなくても扉を開けると通知が来る．
 // 本番の tray と同じ door.cpp / link.cpp / matrix.cpp を使う（tray からのコピー．直す時は両方直す）．
 #include "config.h"
 #include "types.h"
@@ -51,6 +52,7 @@ void setup() {
   while (!Serial && millis() - t < 3000) {}
   matrixBegin();
   matrixShow("INI", false);
+  linkTestMode = true;   // Mac に持ち出す時間帯を見ないよう伝える（テスト用）
   Serial.println("door-test: fake weight, real door sensor");
   linkBegin();
   doorBegin(DOOR_ADDRESS);

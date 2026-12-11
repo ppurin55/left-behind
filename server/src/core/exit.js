@@ -4,16 +4,17 @@ const { iso, inWindow, secondsBetween, addSeconds } = require('./timeUtil');
 
 /**
  * 純粋関数。扉が開いた時に誰に何を知らせるかを決める。
- * ctx = { now, onTray, recentTakes, presenceOf, arrivalsBefore, lastItemAlertAt, settings }
+ * ctx = { now, onTray, recentTakes, presenceOf, arrivalsBefore, lastItemAlertAt, settings, ignoreWindow }
+ * ignoreWindow: true なら持ち出す時間帯を見ない（door-test スケッチからの報告の時だけ．本番の tray は送らない）
  * → { result, targets: [{ member_id, item_ids }] }
  */
 function decide(ctx) {
-  const { now, onTray, recentTakes, presenceOf, arrivalsBefore, lastItemAlertAt, settings } = ctx;
+  const { now, onTray, recentTakes, presenceOf, arrivalsBefore, lastItemAlertAt, settings, ignoreWindow = false } = ctx;
   if (arrivalsBefore.length) return { result: 'arrival', targets: [] };
 
   const cooldown = settings.get('exit_item_cooldown_s');
   const owned = onTray.filter((i) => i.owner_member_id != null);
-  const inTime = owned.filter((i) => i.carry_windows.some((w) => inWindow(now, w)));
+  const inTime = ignoreWindow ? owned : owned.filter((i) => i.carry_windows.some((w) => inWindow(now, w)));
   const cand = inTime.filter((i) => {
     const last = lastItemAlertAt.get(i.id);
     return !last || secondsBetween(last, now) >= cooldown;
@@ -54,10 +55,10 @@ function createExit({ db, clock, bus, settings, alerts, trayState, presence, log
     }
     state.lastOpen = !!r.open;
     if (!isNew) return null;
-    return handleDoorOpened({ source: r.source || 'r4', open_count: r.open_count ?? null, battery: r.battery ?? null, ts: r.ts || clock.now() });
+    return handleDoorOpened({ source: r.source || 'r4', open_count: r.open_count ?? null, battery: r.battery ?? null, ts: r.ts || clock.now(), test: !!r.test });
   }
 
-  function handleDoorOpened({ source, open_count = null, battery = null, ts }) {
+  function handleDoorOpened({ source, open_count = null, battery = null, ts, test = false }) {
     const now = new Date(ts);
     const items = db.items.active();
     const byId = new Map(items.map((i) => [i.id, i]));
@@ -71,7 +72,7 @@ function createExit({ db, clock, bus, settings, alerts, trayState, presence, log
     const d = decide({
       now, onTray: items.filter((i) => i.on_tray), recentTakes, arrivalsBefore,
       presenceOf: (m) => (presence ? presence.stateOf(m) : 'unknown'),
-      lastItemAlertAt: state.lastItemAlertAt, settings,
+      lastItemAlertAt: state.lastItemAlertAt, settings, ignoreWindow: test,
     });
 
     const door = db.doorEvents.insert({ ts: iso(now), source, open_count, battery, result: d.result });
@@ -82,7 +83,7 @@ function createExit({ db, clock, bus, settings, alerts, trayState, presence, log
       created.push(alerts.create({ kind: 'exit', member_id: t.member_id, item_ids: t.item_ids, door_event_id: door.id, message: messageFor(its) }));
       for (const id of t.item_ids) state.lastItemAlertAt.set(id, now);
     }
-    log && log.info(`door opened #${door.id}: ${d.result}`, d.targets);
+    log && log.info(`door opened #${door.id}: ${d.result}${test ? ' (test: 時間帯を見ない)' : ''}`, d.targets);
     bus.emit('door.event', { ...door, targets: d.targets });
     return { door, ...d, alerts: created };
   }

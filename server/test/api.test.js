@@ -99,3 +99,15 @@ test('Web Push の API: 鍵、購読、テスト通知、購読の削除', async
     assert.equal(s.db.push.all().length, 0);
   } finally { await close(); }
 });
+
+test('R4 の報告の test: true は door.reading に渡る（無ければ false）', async () => {
+  const { s, call, close } = await server();
+  const got = [];
+  s.bus.on('door.reading', (r) => got.push(r.test));
+  try {
+    const door = { open: false, open_count: 0, battery: 100 };
+    await call('POST', '/api/device/report', { device: 'tray-01', seq: 1, weight_g: 100, stable: true, door, test: true });
+    await call('POST', '/api/device/report', { device: 'tray-01', seq: 2, weight_g: 100, stable: true, door });
+    assert.deepEqual(got, [true, false]);
+  } finally { await close(); }
+});

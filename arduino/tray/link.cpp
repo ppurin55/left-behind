@@ -7,6 +7,7 @@
 #include "matrix.h"
 
 static unsigned long lastRetryMs = 0;
+bool linkTestMode = false;
 
 void linkBegin() {
   matrixShow("NET", false);
@@ -46,6 +47,7 @@ bool linkSend(uint32_t seq, unsigned long uptime, const Reading& r, const DoorSt
   doc["uptime_ms"] = uptime;
   if (r.valid) doc["weight_g"] = roundf(r.weight_g * 10) / 10.0;
   doc["stable"] = r.valid && r.stable;
+  if (linkTestMode) doc["test"] = true;
 #if USE_BLE
   if (d.seen) {
     JsonObject door = doc["door"].to<JsonObject>();
