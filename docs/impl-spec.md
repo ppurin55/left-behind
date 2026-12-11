@@ -367,6 +367,8 @@ void loop() {
 
 `delay()` は `setup()` の中だけで使う．
 
+（2026-12-11）上は `USE_BLE 0`（扉を Mac で受ける）の時の動き．`USE_BLE 1` の時は R4 が Wi-Fi と BLE を同時に使えないので，14章「R4 の Wi-Fi と BLE」のとおり，送る時だけ Wi-Fi につなぐ．
+
 ### 4.3 scale.h / scale.cpp（U177）
 
 ```cpp
@@ -1076,7 +1078,7 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T06 | matcher | delta −115 | take [鍵, 財布] |
 | T07 | matcher | 50g と 50g の物，delta −50 | unknown（同点） |
 | T08 | matcher | トレイに無い物の重さで delta − | unknown |
-| T09 | registration | start → 10秒以内に +85 で安定 | 成功，items に 85g |
+| T09 | registration | start → 時間内（register_timeout_s）に +85 で安定 | 成功，items に 85g |
 | T10 | registration | 何も置かない | timeout |
 | T11 | registration | +3g | too_light |
 | T12 | registration | −30g | decreased |
@@ -1186,7 +1188,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 通知を有効にする場所 | 設定画面の「スマホへの通知」（有効にする・テスト通知）と，ホームの「通知を有効にする」（音の許可と一緒に購読もする） |
 | 忘れたまま出かけた時の通知 | 押すと履歴グラフ（`/history.html`）を開く |
 | テスト用スケッチの報告（2026-12-11） | `door-test` は報告に `"test": true` を付ける（`link.cpp` の `linkTestMode`．本番の `tray` は false で付けない）．Mac はこの報告の扉イベントだけ，持ち出す時間帯を見ずに判定する（時間帯を設定していない物も対象）．持ち主・在宅・5分の間隔・帰宅の判定はそのまま |
-| R4 の Wi-Fi と BLE（2026-12-11） | UNO R4 WiFi は Wi-Fi と BLE を同時に使えない（アンテナが1本．`BLE.begin()` が失敗する）．一度 Wi-Fi を使うと ESP32 を再起動するまで `BLE.begin()` が失敗する（`AT+HCIEND`・`AT+WIFIMODE=0` でも戻らなかった）．door-test はふだん BLE で扉を待ち，扉が開いた時・初めて扉を受けた時・重さを変えた時だけ Wi-Fi で2回送り，`AT+RESET` で ESP32 を再起動して BLE に戻る．再起動のたびに USB（シリアルモニタ）が切れる．R4 も再起動した時のため，にせの重さを EEPROM に残す．本番の `tray` はまだ同時に使う作りのまま |
+| R4 の Wi-Fi と BLE（2026-12-11） | UNO R4 WiFi は Wi-Fi と BLE を同時に使えない（アンテナが1本．`BLE.begin()` が失敗する）．一度 Wi-Fi を使うと ESP32 を再起動するまで `BLE.begin()` が失敗する（`AT+HCIEND`・`AT+WIFIMODE=0` でも戻らなかった）．そこで `tray` と `door-test` はふだん BLE で扉を待ち，送る時だけ Wi-Fi で2回送って，`AT+RESET` で ESP32 を再起動して BLE に戻る（約10秒，その間は扉の電波を受けられない）．`tray` が送るのは，扉が開いた時・初めて扉を受けた時・物を置いた時（すぐ），物を取った時（取ってすぐ扉を開けた時に「開」を受け損ねないよう，扉が開くまで最大15秒待ってまとめる），LED に警告を出している間は30秒ごと，それ以外も10分ごと．1回目は重さだけ，2回目に扉を付けて送る（取った物を確定させてから扉を判定するため）．ESP32 の起動メッセージは R4 の Serial にも流れ込むので，再起動の後は捨てる．R4 も再起動した時に送り直しを繰り返さないよう，EEPROM に印を残す．これに合わせて `tray_offline_s` の既定を 10 → 1800 秒，`register_timeout_s` を 10 → 25 秒（画面は「15秒以内に置く」）にした |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
 **テスト**: 10章の T01〜T52（T34〜T37 は削除）に，境界の確認を足して78件（2026-12-11）．すべて通る（`npm test`）．

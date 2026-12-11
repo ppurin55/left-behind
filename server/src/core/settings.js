@@ -1,10 +1,10 @@
 'use strict';
 // settings テーブルを数値として読む（実装仕様書 1章）
 const DEFAULTS = {
-  tolerance_g: 3, stable_g: 1, min_item_g: 5, min_gap_g: 5, register_timeout_s: 10,
+  tolerance_g: 3, stable_g: 1, min_item_g: 5, min_gap_g: 5, register_timeout_s: 25,
   recent_take_s: 180, arrive_window_s: 180, ping_interval_s: 30, away_after_s: 180,
   exit_expire_s: 600, exit_item_cooldown_s: 300, remind_interval_s: 60, remind_max: 3,
-  who_timeout_s: 300, unknown_after_s: 300, tray_offline_s: 10, door_offline_s: 3600,
+  who_timeout_s: 300, unknown_after_s: 300, tray_offline_s: 1800, door_offline_s: 3600,
   battery_low: 20, door_address: '', scale_factor: 1.0, push_ttl_s: 600,
 };
 const STRING_KEYS = new Set(['door_address']);

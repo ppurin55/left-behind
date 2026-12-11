@@ -25,10 +25,10 @@ test('同じ警告は重ねて作らない', () => {
   assert.equal(a.id, b.id);
 });
 
-test('トレイの報告が10秒来なければ tray_offline、戻れば消える', () => {
+test('トレイの報告が tray_offline_s 秒来なければ tray_offline、戻れば消える', () => {
   const s = setup();
   s.put(100);
-  clock.advance(11); s.tick();
+  clock.advance(s.settings.get('tray_offline_s') + 1); s.tick();
   assert.equal(s.alerts.open().filter((a) => a.kind === 'tray_offline').length, 1);
   s.put(100);
   assert.equal(s.alerts.open().filter((a) => a.kind === 'tray_offline').length, 0);
