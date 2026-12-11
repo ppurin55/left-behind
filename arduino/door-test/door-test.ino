@@ -5,11 +5,12 @@
 // シリアルモニタ（115200bps，改行なしでも可）から送る文字:
 //   p … 物を置く（にせの重さ +50g）．画面の「物の登録」で「登録する」を押してから10秒以内に送る
 //   t … 物を取る（-50g）
-//   d … 扉を開けたことにする（センサーを触らずに試す時）
+//   d … 扉を開けたことにする（センサーを触らずに試す時．USE_BLE 1 の時だけ）
 //   w … 今のにせの重さを表示
 // LED マトリクス: Mac が返した表示（例: 警告中は物の略号が点滅）．Mac の指示が空で扉が開いている時は「OPN」．
 //   Mac に届かない時は「NET」．
 // Mac への報告に "test": true を付けるので，持ち出す時間帯を設定していなくても扉を開けると通知が来る．
+// R4 は Wi-Fi と BLE を同時に使えないので，ふつうは config.h を USE_BLE 0 にし，扉センサーは Mac で受ける（TESTS.md）．
 // 本番の tray と同じ door.cpp / link.cpp / matrix.cpp を使う（tray からのコピー．直す時は両方直す）．
 #include "config.h"
 #include "types.h"
@@ -37,6 +38,10 @@ void handleSerial() {
     else if (c == 't') { fakeWeight -= ITEM_G; pending = true; printTime(); Serial.print("TAKE weight="); Serial.println(fakeWeight, 1); }
     else if (c == 'w') { printTime(); Serial.print("weight="); Serial.println(fakeWeight, 1); }
     else if (c == 'd') {                       // 本物の扉の代わり．閉→開 を1回数える
+#if !USE_BLE
+      printTime(); Serial.println("d: USE_BLE 0 (Mac receives the door) -> use curl -X POST http://localhost:3000/api/dev/door on the Mac");
+      continue;
+#endif
       // Mac は open_count が増えたら「開いた」と数える．本物の扉の状態は変えない
       if (!door.seen) { door.battery = 100; door.raw[0] = '\0'; }   // まだ電波を受けていない時の仮の値
       door.seen = true; door.openCount++; door.lastSeenMs = millis();
@@ -55,7 +60,11 @@ void setup() {
   linkTestMode = true;   // Mac に持ち出す時間帯を見ないよう伝える（テスト用）
   Serial.println("door-test: fake weight, real door sensor");
   linkBegin();
+#if USE_BLE
   doorBegin(DOOR_ADDRESS);
+#else
+  Serial.println("USE_BLE 0: door sensor is received by the Mac (DOOR_SOURCE=mac)");
+#endif
   matrixShow("", false);
   lastOkMs = millis();
   Serial.println("keys: p=put +50g  t=take -50g  d=door open (manual)  w=weight");
@@ -65,7 +74,9 @@ void loop() {
   unsigned long now = millis();
   handleSerial();
 
+#if USE_BLE
   if (doorPoll(door)) pending = true;          // 閉→開 になった
+#endif
   if (door.seen && (!lastSeen || door.open != lastOpen)) {
     printTime();
     Serial.print(door.open ? "OPEN " : "CLOSE");

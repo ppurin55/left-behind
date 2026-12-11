@@ -72,6 +72,16 @@ test('door-test の報告（test: true）は時間帯を設定していない物
   assert.equal(exitAlerts(s)[0].message, '鍵がトレイに残っています');
 });
 
+test('扉を Mac で受けていても，最後のトレイの報告が test: true なら時間帯を見ない', () => {
+  const s = setup();
+  const A = addMember(s, 'A');
+  addItem(s, { name: '鍵', code: 'KEY', weight_g: 50, owner: A.id });
+  s.bus.emit('report', { device: 'tray-01', seq: 1, weight_g: 150, stable: true, test: true, received_at: clock.now() });
+  s.bus.emit('report', { device: 'tray-01', seq: 2, weight_g: 150, stable: true, test: true, received_at: clock.now() });
+  for (const open of [false, true]) s.bus.emit('door.reading', { source: 'mac', open, open_count: null, ts: clock.now() });
+  assert.equal(s.of('door.event')[0].result, 'notified');
+});
+
 test('test が無い報告では時間帯を設定していない物は知らせない（本番の動き）', () => {
   const s = setup();
   const A = addMember(s, 'A');
