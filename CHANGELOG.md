@@ -15,6 +15,12 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## U177 の重さを Web 画面で確かめるテストを追加（2026-12-16）
+
+- `arduino/scale-web-test`: 開閉センサー・通知を使わず，U177 の重さを Wi-Fi で Mac へ送るテスト用スケッチ．使い方は [arduino/TESTS.md](arduino/TESTS.md)．
+- テスト用の画面「重さの確認」（`/scale-test.html`）: 今の重さ，基準からの差，確定した増減（何g増えた・減ったか）を出し，ゼロ合わせもできる．ナビには出さない．
+- これに使うため，WS に `weight.live`（報告ごとの重さ）と `weight.settled`（確定した増減）を足した（実装仕様書8章，14章）．
+
 ## トレイで物を登録できなかった不具合を直す（2026-12-16）
 
 - 本番の `tray` を初めて実機で使ったところ，計量ユニットに物を置いても Web 画面で登録できなかった．
