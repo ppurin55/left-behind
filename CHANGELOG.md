@@ -11,9 +11,15 @@
 | 実装仕様書 | [docs/impl-spec.md](docs/impl-spec.md) |
 | 購入部品リスト | [docs/parts-list.md](docs/parts-list.md) |
 | システム構成図（通信） | [docs/images/system-diagram.png](docs/images/system-diagram.png) |
+| 回路図（U177とR4の配線） | [docs/images/u177-wiring.png](docs/images/u177-wiring.png) |
 | 作業分解図（WBS） | [docs/images/wbs.png](docs/images/wbs.png) |
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
+
+## 計量ユニットU177の回路図を追加（2026-12-16）
+
+- 回路図（[docs/images/u177-wiring.png](docs/images/u177-wiring.png)）を追加した．U177のGrove端子からGrove⇔ジャンパメス変換ケーブルとオス-オスジャンパー線で，R4の5V・GND・SDA・SCLへつなぐ（はんだ不要，Qwiic端子は3.3Vなので使わない）．配線は [arduino/TESTS.md](arduino/TESTS.md) の scale-test と同じ．
+- [arduino/TESTS.md](arduino/TESTS.md) と [docs/parts-list.md](docs/parts-list.md) から回路図へリンクした．部品・コードは変わらない．
 
 ## 12/10〜12/11 の実機テストの結果を全仕様書に反映（2026-12-11）
 
