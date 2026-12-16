@@ -59,6 +59,8 @@ R4 は Wi-Fi と Bluetooth（BLE）を同時に使えない（同時に使うと
 | 黄 | SCL |
 | 白 | SDA |
 
+回路図: [docs/images/u177-wiring.png](../docs/images/u177-wiring.png)
+
 SDA・SCL は AREF の隣の2本．見つからない時は黄と白を入れ替えてみる（入れ替えても壊れない）．
 
 1. Arduino IDE で `scale-test` を開いて書き込み，シリアルモニタを 115200bps で開く．

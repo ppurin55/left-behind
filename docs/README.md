@@ -8,6 +8,7 @@
 | [impl-spec.md](impl-spec.md) | 実装仕様書（ファイルごとの関数・SQL・処理手順・テスト一覧．実装はこれに従う） |
 | [parts-list.md](parts-list.md) | 購入部品リスト |
 | [images/system-diagram.png](images/system-diagram.png) | システム構成図（通信）．元のHTMLは [images/src/system-diagram.html](images/src/system-diagram.html) |
+| [images/u177-wiring.png](images/u177-wiring.png) | 回路図（計量ユニットU177とR4の配線）．元のHTMLは [images/src/u177-wiring.html](images/src/u177-wiring.html) |
 | [images/wbs.png](images/wbs.png) | 作業分解図（WBS） |
 | [slides/](slides/) | 発表スライド（pptx） |
 | [ai-log/](ai-log/) | 生成AIとの対話履歴 |
