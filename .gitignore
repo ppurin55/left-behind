@@ -6,3 +6,4 @@ arduino/tray/config.h
 ~$*
 server/certs/
 arduino/door-test/config.h
+arduino/scale-web-test/config.h

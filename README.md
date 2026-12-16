@@ -13,6 +13,7 @@ arduino/tray/        … Arduino UNO R4 WiFi のスケッチ（重さ・扉セ�
 arduino/door-sniff/  … 扉センサーの電波を確かめる確認用スケッチ
 arduino/door-test/   … U177 なしで扉センサー→スマホ通知を確かめるテスト（arduino/TESTS.md）
 arduino/scale-test/  … 計量ユニット U177 だけを確かめるテスト（arduino/TESTS.md）
+arduino/scale-web-test/ … U177 の重さの増減を Web 画面（/scale-test.html）で確かめるテスト（arduino/TESTS.md）
 server/              … Mac の Node.js サーバ（判定・記録・画面の配信）
 docs/                … 仕様書（実装仕様書は docs/impl-spec.md）
 ```

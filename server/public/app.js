@@ -89,7 +89,7 @@ export function connect(onState, handlers = {}) {
       try { state = await api('GET', '/api/state'); onState(state); } catch { /* 次の変化で取り直す */ }
     }, 150);
   };
-  const quiet = new Set(['register.progress']);
+  const quiet = new Set(['register.progress', 'weight.live']);
   function open() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onmessage = (ev) => {

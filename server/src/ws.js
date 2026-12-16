@@ -34,6 +34,9 @@ function wireBusToWs(bus, ws) {
   bus.on('tray.event', (e) => ws.broadcast('item.event', { id: e.id, type: e.type, items: (e.items || []).map((i) => ({ id: i.id, name: i.name })), item_ids: e.item_ids, delta_g: e.delta_g, ts: e.ts }));
   bus.on('door.event', (d) => ws.broadcast('door.opened', { door_event_id: d.id, ts: d.ts, result: d.result, targets: d.targets }));
   bus.on('presence.changed', (p) => ws.broadcast('presence.updated', p));
+  // 重さの確認ページ（scale-test.html）用．報告ごとの今の重さと，確定した増減
+  bus.on('report', (r) => ws.broadcast('weight.live', { weight_g: r.weight_g ?? null, stable: !!r.stable, ts: r.received_at }));
+  bus.on('weight.settled', (e) => ws.broadcast('weight.settled', e));
   bus.on('alert.new', (a) => ws.broadcast('alert.new', strip(a)));
   bus.on('alert.remind', (r) => ws.broadcast('alert.remind', { id: r.id, count: r.count, alert: strip(r.alert) }));
   bus.on('alert.cleared', (c) => ws.broadcast('alert.cleared', { id: c.id, reason: c.reason }));
