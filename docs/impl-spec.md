@@ -342,7 +342,6 @@ const unsigned long CHECKIN_MS      = 600000;  // 何も無くても送る間隔
 const unsigned long WIFI_CONNECT_MS = 15000;
 const unsigned long ESP_BOOT_MS     = 3000;
 const int           SENDS_PER_WIFI  = 2;       // Mac は安定した重さが2回続くと確定する
-const unsigned long SEND_GAP_MS     = 300;
 
 // ESP32 の再起動につられて R4 も再起動した時に、Mac へ送り直してまた再起動…を繰り返さないための印
 const int     EE_MAGIC = 0, EE_RESTARTING = 1;
@@ -375,6 +374,18 @@ void startBle() {
   Serial.println("BLE: gave up");
 }
 
+// 送る直前に重さを測り直す．Wi-Fi につないでいる間（数秒）は重さを読んでいないので，1回だけ読むと
+// 「直近1秒の値が足りない」ため必ず「不安定」になり，Mac が重さを確定できず登録できなかった（2026-12-16 実機で発覚）．
+// SCALE_WINDOW 回（約1秒）続けて読んでから，安定かどうかを判定する．
+Reading freshReading() {
+  for (int i = 0; i < SCALE_WINDOW; i++) {
+    scaleSample();
+    matrixTick(millis());
+    delay(SCALE_INTERVAL_MS);
+  }
+  return scaleCurrent();
+}
+
 // 扉の情報を付けずに送る時に使う（weight だけ先に確定させる）
 const DoorState noDoor = {};
 
@@ -388,10 +399,9 @@ void sendViaWifi() {
   bool ok = false;
   if (hasIp()) {
     for (int i = 0; i < SENDS_PER_WIFI; i++) {
-      if (i) delay(SEND_GAP_MS);
-      scaleSample();
-      Reading r = scaleCurrent();
+      Reading r = freshReading();   // 2回とも安定なら Mac が重さを確定する
       if (r.valid) reading = r;
+      Serial.print("weight "); Serial.print(reading.weight_g, 1); Serial.println(reading.stable ? " g stable" : " g unstable");
       // 1回目は重さだけ、2回目に扉を付ける（取った物が確定してから扉を判定させるため）
       bool last = i == SENDS_PER_WIFI - 1;
       if (linkSend(++seq, millis(), reading, last ? door : noDoor, cmd)) {
