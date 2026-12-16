@@ -858,6 +858,7 @@ CREATE INDEX IF NOT EXISTS idx_push_member ON push_subscriptions(member_id);
 | `presence.changed` | `presence.updated` |
 | alerts の作成・鳴らし直し・消去 | `alert.new` / `alert.remind` / `alert.cleared` |
 | checkouts の変化 | `checkout.updated` |
+| `report`（R4 の報告ごと），`weight.settled` | `weight.live`（`{ weight_g, stable, ts }`）/ `weight.settled`（重さの確認ページ `scale-test.html` 用．ほかの画面は `weight.live` で描き直さない） |
 
 WS は開いている画面の描き直しのためのもので，通知は Web Push（9.13）が受け持つ．ページを開いている時は両方届くので，ビープ音は WS の `alert.new` / `alert.remind` でだけ鳴らし，sw.js は通知を出すだけにする．
 
@@ -1304,6 +1305,7 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 忘れたまま出かけた時の通知 | 押すと履歴グラフ（`/history.html`）を開く |
 | テスト用スケッチの報告（2026-12-11） | `door-test` は報告に `"test": true` を付ける（`link.cpp` の `linkTestMode`．本番の `tray` は false で付けない）．Mac はこの報告の扉イベントだけ，持ち出す時間帯を見ずに判定する（時間帯を設定していない物も対象）．持ち主・在宅・5分の間隔・帰宅の判定はそのまま |
 | R4 の Wi-Fi と BLE（2026-12-11） | UNO R4 WiFi は Wi-Fi と BLE を同時に使えない（アンテナが1本．`BLE.begin()` が失敗する）．一度 Wi-Fi を使うと ESP32 を再起動するまで `BLE.begin()` が失敗する（`AT+HCIEND`・`AT+WIFIMODE=0` でも戻らなかった）．そこで `tray` と `door-test` はふだん BLE で扉を待ち，送る時だけ Wi-Fi で2回送って，`AT+RESET` で ESP32 を再起動して BLE に戻る（約10秒，その間は扉の電波を受けられない）．`tray` が送るのは，扉が開いた時・初めて扉を受けた時・物を置いた時（すぐ），物を取った時（取ってすぐ扉を開けた時に「開」を受け損ねないよう，扉が開くまで最大15秒待ってまとめる），LED に警告を出している間は30秒ごと，それ以外も10分ごと．1回目は重さだけ，2回目に扉を付けて送る（取った物を確定させてから扉を判定するため）．ESP32 の起動メッセージは R4 の Serial にも流れ込むので，再起動の後は捨てる．R4 も再起動した時に送り直しを繰り返さないよう，EEPROM に印を残す．これに合わせて `tray_offline_s` の既定を 10 → 1800 秒，`register_timeout_s` を 10 → 25 秒（画面は「15秒以内に置く」）にした |
+| 重さの確認ページ（2026-12-16） | U177 だけのテスト用に `arduino/scale-web-test`（Wi-Fi につなぎっぱなしで2秒ごとに送る．扉は送らない）と，画面 `public/scale-test.html` を足した．画面は WS の `weight.live` で今の重さを，`weight.settled` で確定した増減を出し，ゼロ合わせは `POST /api/tare` を使う．ナビには出さない（URL を直接開く）．使い方は `arduino/TESTS.md` |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
 **テスト**: 10章の T01〜T52（T34〜T37 は削除）に，境界の確認を足して78件（2026-12-11）．すべて通る（`npm test`）．
