@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>忘れ物支援 AI対話記録</title>
+<meta name="claude:search" content="ゼミ課題で作る忘れ物支援システムについて，生成AIとのやり取りを日付ごとに時系列でまとめた対話記録のページです．ユーザとAIの発言が吹き出し状に並び，冒頭に確定した仕様の表と目次があります．チャットログ，開発記録とも呼べるものです．">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -107,9 +108,9 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <header>
   <div class="eyebrow">ゼミ課題「支援システムの構築」 生成AIとの対話履歴</div>
   <h1>忘れ物支援システム AI対話記録</h1>
-  <p class="lead">仕様の確定から，仕様発表のフィードバックを受けた見直し，実装，資料の整理までの，生成AIとのやり取りを時系列でまとめたものです．</p>
+  <p class="lead">仕様の確定から，仕様発表のフィードバックを受けた見直し，実装，資料の整理，実機での確認までの，生成AIとのやり取りを時系列でまとめたものです．</p>
   <div class="meta">
-    <span>期間 <b>2026年12月1日〜12月4日</b></span>
+    <span>期間 <b>2026年12月1日〜12月11日</b></span>
     <span>使用AI <b>Claude（Anthropic）</b></span>
     <span>時刻 <b>日本時間</b></span>
   </div>
@@ -117,18 +118,20 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 </header>
 
 <section class="block" id="summary">
-  <h2>確定した仕様（12月4日時点）</h2>
+  <h2>確定した仕様（12月11日時点）</h2>
   <div class="tablebox">
   <table class="sum">
     <tr><th>テーマ</th><td>忘れ物支援．鍵や財布などの小物を置くトレイの重さで，外出時の持ち忘れを知らせ，取った・戻した時刻を記録する（薬の機能は12/3に削除）</td></tr>
     <tr><th>利用者</th><td>本人と家族．それぞれのスマホで通知を受け，同じWebページで様子を見る</td></tr>
-    <tr><th>ボード</th><td>Arduino UNO R4 WiFi（Wi-FiでMacのサーバと通信，BluetoothでSwitchBot開閉センサーを受信）</td></tr>
-    <tr><th>センサー</th><td>M5Stack 計量ユニット U177（はんだ付けなし）と SwitchBot開閉センサー（玄関の扉に貼るだけ，配線なし）</td></tr>
+    <tr><th>ボード</th><td>Arduino UNO R4 WiFi．Wi-FiとBluetoothを同時に使えないため，ふだんはBluetoothでSwitchBot開閉センサーを待ち，送る時だけWi-FiでMacのサーバへ送り，送ったら無線モジュール（ESP32）を再起動してBluetoothに戻る</td></tr>
+    <tr><th>センサー</th><td>M5Stack 計量ユニット U177（はんだ付けなし）と SwitchBot開閉センサー（玄関の扉に貼るだけ，配線なし．電波のサービスデータの4バイト目が 01=閉，03=開．開いた回数はR4が「閉→開」の変化で数える）</td></tr>
     <tr><th>機能</th><td>F1 物の登録，F2 取った・戻したの判別，F3 外出時の通知，F4 共用の物の記録，F5 履歴グラフ，F6 出かけた人の記録</td></tr>
     <tr><th>外出の判定</th><td>玄関の扉が開いた瞬間に，トレイに残っている物の持ち主に知らせる．出かけた人はスマホが家のWi-Fiにいるかで確かめ，関係ない人には警告しない</td></tr>
     <tr><th>通知</th><td>スマホへはWeb Push（ページを閉じていても届く）．トレイ側はR4のLEDマトリクス表示のみ（ブザーなし）</td></tr>
+    <tr><th>送るタイミング</th><td>扉が開いた時と物を置いた時はすぐ送る．物を取った時は扉が開くまで最大15秒待ってまとめて送る．LEDに警告を出している間は30秒ごと，それ以外は10分ごと</td></tr>
     <tr><th>運用</th><td>家のWi-Fi（LAN）内だけで動かす．外へ出るのはMacから通知サーバへ送るWeb Pushだけ</td></tr>
     <tr><th>サーバ</th><td>Node.js（Express＋WebSocket＋SQLite）</td></tr>
+    <tr><th>実機で確認済み</th><td>開閉センサーの電波をR4で直接受信（12/10），扉が開く → R4 → Mac → スマホへのWeb Push通知（12/11，テスト用スケッチ door-test）</td></tr>
     <tr><th>購入部品</th><td>計量ユニットU177，Grove⇔ジャンパメス変換ケーブル，SwitchBot開閉センサーの3品（合計5,103円＋送料）</td></tr>
   </table>
   </div>
@@ -141,7 +144,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <a href="https://claude.ai/artifact/LLseHDzsz18VfEWffqD13W"><span class="k">仕様書（第1版）</span><span class="d">目的・構成図・部品・機能一覧・通信方式・画面・日程</span></a>
     <a href="https://claude.ai/artifact/3xwoXPquZpbiqe2NGEenuK"><span class="k">コード仕様書</span><span class="d">ディレクトリ構成・API・WebSocket・DB・判定手順</span></a>
     <a href="https://claude.ai/artifact/7nnPUYiMtJKWkDh3cJYViP"><span class="k">購入部品リスト</span><span class="d">型番・価格・購入先リンク</span></a>
-    <a href="https://github.com/ppurin55/left-behind"><span class="k">GitHubリポジトリ</span><span class="d">資料一式，実装コード，変更の経緯（CHANGELOG）</span></a>
+    <a href="https://github.com/ppurin55/left-behind"><span class="k">GitHubリポジトリ</span><span class="d">資料一式，実装コード，テスト用スケッチ，変更の経緯（CHANGELOG）</span></a>
   </div>
   <p class="note">成果物のリンクは、作成者が共有設定をしたものだけ開けます。</p>
 </section>
@@ -176,6 +179,19 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#s26"><span class="t">12/4</span>確認用スケッチのコンパイル</a></li>
     <li><a href="#s27"><span class="t">12/4</span>機器が届くまでにやれること</a></li>
     <li><a href="#s28"><span class="t">12/4</span>開閉センサーを直接受信できるか</a></li>
+    <li><a href="#s29"><span class="t">12/9</span>Web Pushの仕組み</a></li>
+    <li><a href="#s30"><span class="t">12/9</span>タスクの一覧</a></li>
+    <li><a href="#s31"><span class="t">12/10</span>開閉センサーの電波を確かめる手順</a></li>
+    <li><a href="#s32"><span class="t">12/10</span>ファームウェア更新でボードが見えなくなる</a></li>
+    <li><a href="#s33"><span class="t">12/10</span>開閉センサーの電波を受信できた</a></li>
+    <li><a href="#s34"><span class="t">12/10</span>開閉を表すバイトの特定</a></li>
+    <li><a href="#s35"><span class="t">12/10</span>config.h の書き方</a></li>
+    <li><a href="#s36"><span class="t">12/10</span>部品ごとのテスト用スケッチ</a></li>
+    <li><a href="#s37"><span class="t">12/11</span>持ち出す時間帯なしで通知させる</a></li>
+    <li><a href="#s38"><span class="t">12/11</span>R4はWi-FiとBluetoothを同時に使えない</a></li>
+    <li><a href="#s39"><span class="t">12/11</span>再起動方式の試験と通知の確認</a></li>
+    <li><a href="#s40"><span class="t">12/11</span>本番のトレイも同じ方式に</a></li>
+    <li><a href="#s41"><span class="t">12/11</span>変更を全ての仕様書に反映</a></li>
   </ul>
 </section>
 
@@ -630,8 +646,282 @@ API経由 – SwitchBotのAPIを使用して、Arduino Uno R4 WiFiがネット�
   </div>
 </section>
 
+<div class="day"><h2>12月9日（水）</h2><span class="date">2026-12-09</span></div>
+
+<section class="scene" id="s29">
+  <div class="scene-head"><h3>Web Pushの仕組み</h3><span class="time">13:01</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">13:01</span></div><div class="body">WebPushの仕組みを詳しく教えて</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">13:01</span></div><div class="body">
+      <p>Web Pushは，サーバが直接スマホに送るのではなく，ブラウザ会社の「プッシュサービス」に預けて届けてもらう仕組みです．登場するのは，Macのサーバ（<code>web-push</code>ライブラリ），プッシュサービス（iPhoneならApple，AndroidのChromeならGoogle FCM），スマホのブラウザ（ホーム画面に追加したWebアプリ），Service Worker（<code>sw.js</code>．アプリを閉じていても裏で動き，通知を表示する担当）の4つです．</p>
+      <ul><li><b>準備（1回だけ）</b>：サーバはVAPID鍵（公開鍵と秘密鍵）を持つ．スマホで通知を許可すると，ブラウザがプッシュサービスに登録して購読情報（宛先URLと暗号化用の鍵）を受け取り，それをMacのサーバに送って保存する．</li><li><b>通知を送るとき</b>：サーバは中身をスマホの鍵で暗号化し，VAPID秘密鍵で署名してプッシュサービスへHTTPSで送る．Macから外へ送り出すだけなので，家のLANに外から入る口は開けずに済む．プッシュサービスがスマホへ届け，Service Workerが復号して通知を表示する．</li><li><b>ポイント</b>：アプリやブラウザを閉じていても届く．iPhoneはSafariで「ホーム画面に追加」したアプリからしか受信できない（iOS 16.4以降）．購読が失効すると送信時に410などが返るので，サーバはその購読を削除する．</li></ul>
+    </div></div>
+  </div>
+</section>
+
+<section class="scene" id="s30">
+  <div class="scene-head"><h3>タスクの一覧</h3><span class="time">16:02</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">16:02</span></div><div class="body">必要なタスクを全て一覧にして書き出して．「実行前」，「実行中」，「実行済み」，「検討中」に分けて出力して</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">16:02</span></div><div class="body">
+      <p>今わかっている範囲でタスクを整理しました（最終発表は12/23です）．</p>
+      <ul><li><b>実行済み</b>：テーマ決定，仕様書第2版・コード仕様書・購入リストの作成，薬の機能と生成AI振り返り（F7）の削除，句読点の統一，実装一式とテスト78件の通過，Web Push化とiPhoneでの通知受信の確認，通信のシステム構成図，進捗報告スライドの要点，GitHubでの資料管理，扉センサー確認用スケッチ（door-sniff）のコンパイル．</li><li><b>実行中</b>：なし．</li><li><b>実行前</b>：door-sniffを実機で動かし開閉センサーの電波を解析する，計量ユニットU177を実機で確認する，本番スケッチ（tray）をR4に書き込みMacのサーバとつなぐ，全体の通し試験，GitHub Projectsでのタスク管理，最終発表の資料作成とデモの準備．</li><li><b>検討中</b>：文書内の図をWeb Push・薬の削除に合わせて更新するか，実機の結果しだいで仕様やコードを直す点（センサーの電波の形式など）．</li></ul>
+    </div></div>
+  </div>
+</section>
+
+<div class="day"><h2>12月10日（木）</h2><span class="date">2026-12-10</span></div>
+
+<section class="scene" id="s31">
+  <div class="scene-head"><h3>開閉センサーの電波を確かめる手順</h3><span class="time">00:15〜00:35</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">00:15</span></div><div class="body">扉センサー確認用スケッチで開閉センサーの電波を確認することはわかるのだが，開閉センサーを閉じたり，開いたりするだけでいいの？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:15</span></div><div class="body">
+      <p>基本は開け閉めするだけでよいですが，次の手順で行うと結果が読みやすくなります．</p>
+      <ol><li>何もしない状態で30秒ほど待ち，その行を「基準」として控える．周りに他のSwitchBot製品があっても，アドレスで見分けられる．</li><li>開ける→10秒待つ→閉める→10秒待つ，を3〜5回くり返す．</li><li>操作した時刻をメモし，開けた直後・閉めた直後に「サービスデータ」のどのバイトが変わったかを見る．</li><li>余裕があれば，センサーを近くと玄関の位置に置いてRSSIを見ておく．</li></ol>
+      <p>確かめたいのは，開けた・閉めたで変わるバイト，操作のたびに増える回数のバイトがあるか，操作してから電波が届くまでの速さ，の3つです．</p>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">00:16</span></div><div class="body">アドレスで見分けられます
+
+とは最初の電波に固定アドレスを振り分けるということ？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:16</span></div><div class="body"><p>いいえ，こちらで振り分けるのではありません．「アドレス」はBluetooth機器がもともと持っている番号（MACアドレス）で，スケッチの出力の2列目に出ます．SwitchBot開閉センサーはこの番号が変わらないので，開け閉めしたときにサービスデータが変わる行のアドレスを一度確かめれば，他の機器と見分けられます．確かめた番号は，あとで本番スケッチの設定（config.h）に書き込みます．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">00:35</span></div><div class="body">今，開閉センサを開けたり閉めたりしたけど，ArduinoのSerialmonitorには何も映らなかった．詳しい手順を教えて</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:35</span></div><div class="body">
+      <p>どこで止まっているかを切り分けましょう．</p>
+      <ol><li>ボードとポートを選んで書き込み，シリアルモニタを115200 baudにしてリセットボタンを押す．<code>scanning...</code> が出るかを見る．</li><li><code>scanning...</code> が出ない，または <code>BLE.begin() failed</code> が出る場合は，R4の無線チップ（ESP32）のファームウェアが古い可能性があるので，「ツール → Firmware Updater」で最新にする．</li><li><code>scanning...</code> は出るがその後何も出ない場合は，センサーをR4の真横に置き，電池が入っているかを確かめる．</li></ol>
+    </div></div>
+  </div>
+</section>
+
+<section class="scene" id="s32">
+  <div class="scene-head"><h3>ファームウェア更新でボードが見えなくなる</h3><span class="time">00:37〜01:15</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">00:37</span></div><div class="body">Installation will overwrite the Sketch on the board.</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:37</span></div><div class="body"><p>そのまま進めて大丈夫です．ファームウェアを書き込むときにボード上のスケッチが消える，という注意です．更新が終わったらdoor-sniffを書き込み直してください．更新中はUSBを抜かないようにしてください．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">00:41</span></div><div class="body">最大262144バイトのフラッシュメモリのうち、スケッチが83156バイト（31%）を使っています。
+最大32768バイトのRAMのうち、グローバル変数が9448バイト（28%）を使っていて、ローカル変数で23320バイト使うことができます。
+No device found on cu.usbmodemF412FA64A5F42
+Failed uploading: uploading error: exit status 1</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:41</span></div><div class="body"><p>コンパイルは成功していて，書き込み先のボードが見つからないだけです．シリアルモニタを閉じ，USBを挿し直してポートを選び直してください．それでも同じなら，リセットボタンを素早く2回押して書き込み待ちの状態にしてから書き込みます．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">00:43</span></div><div class="body">ArduinoのRXがずっと光っているのは今ソフトウェアを更新している最中だから？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">00:43</span></div><div class="body"><p>Firmware Updaterの画面がまだ進行中なら，更新中なので終わるまで待ってください．画面が完了や失敗になっているのに光り続けているなら，ボードが更新用の状態のまま止まっているので，USBを抜き挿ししてからもう一度実行してください．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">01:10</span></div><div class="body">USBを抜き差ししても、arduinoが選択できず、まだRXが光り続けてるのは更新中だから？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">01:10</span></div><div class="body">
+      <p>いいえ，抜き挿しした時点で更新は止まっています．R4はUSBの窓口も無線チップ（ESP32）が担当しているため，その更新が途中で止まると，Macからボードが見えなくなります．次の手順で戻せます．</p>
+      <ol><li>USBを抜き，ボードの「ESP」と書かれた6本ピンのうち，ESP_IO0（GPIO0）とGNDをジャンパワイヤでつなぐ．</li><li>つないだままUSBを挿す．</li><li>Arduino公式の復旧ツール（GitHubの <code>arduino/uno-r4-wifi-usb-bridge</code> のReleasesにある <code>unor4wifi-update-mac.zip</code>）を展開し，<code>update.command</code> を実行する．</li><li>終わったらワイヤを外してUSBを挿し直す．</li></ol>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">01:11</span></div><div class="body">これにボードが出ない
+（Firmware Updaterの画面の写真を送付）</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">01:12</span></div><div class="body"><p>その画面ではもう直せない状態です．表示されているポートは以前に選んだ記録が残っているだけで，今はつながっていません．Firmware Updaterは閉じて，ESPのピンをつないで復旧ツールを実行する手順を行ってください．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">01:15</span></div><div class="body">（ボードの写真を送付）</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">01:15</span></div><div class="body"><p>つなぐピンは，USB端子のすぐ右にある2列×3本の金色のピン（SCL・SDAの文字の左下）です．このうちGNDとDOWNLOAD（ESP_IO0）の2本をつなぎます．表側には名前が書かれていないので，ボードを裏返して印刷された名前で確かめてください．5Vなど他のピンにつなぐと壊れることがあります．</p></div></div>
+  </div>
+</section>
+
+<section class="scene" id="s33">
+  <div class="scene-head"><h3>開閉センサーの電波を受信できた</h3><span class="time">01:54</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">01:54</span></div><div class="body">01:50:30.922 -&gt; scanning... (address, rssi, service data, advertisement)
+01:51:57.943 -&gt; 87090, b0:e9:fe:80:42:3a, -33, 6460E4020000000000, 02010610FF6909B0E9FE80423A019C00000000000C163DFD6460E4020000000000
+01:51:59.955 -&gt; 89084, b0:e9:fe:80:42:3a, -67, 6460E4020000000000, …
+01:52:01.532 -&gt; 90665, b0:e9:fe:80:42:3a, -64, 6460E4020004000400, …
+（同じ行が約0.1秒おきに続くため省略）
+01:52:03.670 -&gt; 92789, b0:e9:fe:80:42:3a, -41, 6460E4020002000600, …
+（同じ行が約0.1秒おきに続くため省略）</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">01:54</span></div><div class="body">
+      <p>ボードの復旧と受信，どちらもうまくいっています．自分のセンサーのアドレスは <b>b0:e9:fe:80:42:3a</b> です．</p>
+      <ul><li>操作をすると，約0.1秒おきに同じ電波が数秒続けて届く．外出検知には十分な速さ．</li><li>何もしないときは，ほとんど電波が出ない．</li><li>電波の強さは−35〜−70で，近くに置いていれば問題ない．</li><li>サービスデータは1回目の操作で <code>…0000 0000 00</code> → <code>…0004 0004 00</code>，2回目で <code>…0002 0006 00</code> に変わった．開閉の状態と回数はこの部分に入っていると考えられる．</li></ul>
+      <p>どのバイトが開閉を表しているかを確定させるため，「閉めた状態から始めて，開ける→10秒待つ→閉める→10秒待つ」をくり返したログをもう一度送ってください．</p>
+    </div></div>
+    <div class="decision"><b>確認</b><span>R4（door-sniff）でSwitchBot開閉センサーの電波を，ハブなしで直接受信できた．</span></div>
+  </div>
+</section>
+
+<section class="scene" id="s34">
+  <div class="scene-head"><h3>開閉を表すバイトの特定</h3><span class="time">21:58〜22:04</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">21:58</span></div><div class="body">21:55:52.600 -&gt; 4557, b0:e9:fe:80:42:3a, -27, 6460E4010024000CC1, …
+21:55:58.300 -&gt; 10229, b0:e9:fe:80:42:3a, -29, 6460E403002A001241, …
+21:56:00.596 -&gt; 12529, b0:e9:fe:80:42:3a, -23, 6460E401002E000241, …
+21:56:05.606 -&gt; 17529, b0:e9:fe:80:42:3a, -36, 6460E4030032000681, …
+21:56:07.375 -&gt; 19312, b0:e9:fe:80:42:3a, -29, 6460E4010034000281, …
+（同じ内容の行が続く部分は省略）
+
+閉めている状態から，開ける　→　少し待つ　→　閉める　→　少し待つ　→　開ける　→　少し待つ　→　閉める
+
+をした「少し待つ」時間は一定ではなかった気がする</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">21:59</span></div><div class="body">
+      <p>開閉を表す場所が分かりました．待つ時間がばらばらでも，判定には影響しません．サービスデータ <code>6460E4</code> の次の1バイトが開閉の状態で，<code>01</code> が閉，<code>03</code> が開です．ログでは 閉(01) → 開(03) → 閉(01) → 開(03) → 閉(01) と並んでいて，操作した順番どおりです．</p>
+      <p>開け閉めしてから0.1秒ほどで電波が届くので，外出の検知には十分な速さです．次は，この結果に合わせて本番スケッチの開閉の判定（door.cpp）を直す作業になります．</p>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">22:00</span></div><div class="body">進めて良い</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:04</span></div><div class="body">
+      <p>開閉判定を実機のログに合わせて直し，PR #23を作りました．Macのフォルダにも同じ変更を入れ，サーバのテストは74件すべて通りました．</p>
+      <ul><li><b>開閉の読み方</b>：<code>01</code>=閉，<code>03</code>=開は，今のコードの読み方で正しく判定できていた．</li><li><b>直した所</b>：SwitchBotの公開資料と照らし合わせると，「開いたまま一定時間」は状態2なのに，コードは3として扱っていた．これを2に直し，状態2も「開」と判定するようにした．</li><li><b>訂正</b>：先ほど「回数」と伝えたバイトは，公開資料では「人の動きを最後に検知してからの秒数」だった．重複除外には使わず，R4が「閉→開」に変わった時だけ数える．</li><li>設定例のアドレスを実機の値にし，確認結果を <code>docs/door-sensor-notes.md</code> にまとめ，実装仕様書，コード仕様書，CHANGELOGも直した．</li></ul>
+    </div></div>
+    <div class="decision"><b>決定</b><span>扉センサーはサービスデータの4バイト目で判定する（01=閉，03=開）．開いた回数はR4が「閉→開」の変化で数える．</span></div>
+  </div>
+</section>
+
+<section class="scene" id="s35">
+  <div class="scene-head"><h3>config.h の書き方</h3><span class="time">22:06〜22:15</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">22:06</span></div><div class="body">/Users/mine/卒論研究/system/arduino/tray/tray.ino:4:10: fatal error: config.h: No such file or directory
+ #include "config.h"
+          ^~~~~~~~~~
+compilation terminated.
+exit status 1
+
+Compilation error: config.h: No such file or directory
+
+config.hに書き込む内容は？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:06</span></div><div class="body">
+      <p>同じフォルダにある <code>config.example.h</code> をコピーして，名前を <code>config.h</code> にしてください．そのうえで，Wi-Fiの名前とパスワード，MacのIPアドレス（ターミナルで <code>ipconfig getifaddr en0</code> を実行すると出ます）を自分の環境に合わせて書き換えます．扉センサーのアドレスは <code>b0:e9:fe:80:42:3a</code> で，残りの値はそのままで大丈夫です．</p>
+      <p>R4は2.4GHzのWi-Fiにしかつながらないので，名前に「5G」が付いていない方を選んでください．<code>config.h</code> はパスワードを含むので，GitHubには上がらない設定になっています．</p>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">22:14</span></div><div class="body">（家のWi-Fiの名前．末尾が「-2G」）
+
+WiFiの名前が上記のようになっているが，大丈夫化</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:14</span></div><div class="body"><p>はい，大丈夫です．末尾の「-2G」は2.4GHzという意味なので，R4がつながるのはこちらです．大文字・小文字やハイフンも含めて，そのまま書いてください．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">22:14</span></div><div class="body">コンパイルを正常に確認した</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:15</span></div><div class="body"><p>よかったです．これでPR #23はマージして大丈夫です．次はR4に書き込んで，Macで <code>npm start</code> をしたうえで扉を開け閉めし，画面に反映されるかを確かめてみてください．</p></div></div>
+  </div>
+</section>
+
+<section class="scene" id="s36">
+  <div class="scene-head"><h3>部品ごとのテスト用スケッチ</h3><span class="time">22:18〜22:28</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">22:18</span></div><div class="body">Arduinoに書き込んだ結果，LEDマトリクスに「ERR」と表示された</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:19</span></div><div class="body"><p>「ERR」が出るのは，R4が計量ユニット（U177）を見つけられていないときです．扉センサーやWi-Fiの問題ではありません．配線（赤→5V，黒→GND，黄→SCL，白→SDA）と，ケーブルが奥まで刺さっているかを確かめてから，リセットボタンを押してください．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">22:23</span></div><div class="body">U177 はまだ接続していない．
+開閉センサとブザーの確認をしたいから，トレイとU177 を使用しなくてもいいように別でテストコードを作成して．
+また，計量ユニットU177 だけのテストコードも別で作成して．</div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">22:25</span></div><div class="body">扉センサーの確認コードは開閉センサが開いた状態になったときに，トレイにまだ持っていくべきものが残っていると想定して，通知が来ることを確認する用のテストコードである</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">22:28</span></div><div class="body">
+      <p>テスト用スケッチを2つ作り，PR #25に出しました．Macの <code>arduino/door-test/</code> と <code>arduino/scale-test/</code> にも置いてあり，手順は <code>arduino/TESTS.md</code> にあります．</p>
+      <ul><li><b>door-test</b>：U177の代わりに「にせの重さ」をMacへ送り，扉センサーは本物を使う．画面で「鍵」（略号KEY）を登録してシリアルモニタから <code>p</code> を送ると，50gの物が置かれたことになる．扉を開けると，スマホに「鍵がトレイに残っています」と届き，LEDに <code>KEY</code> が点滅する．</li><li><b>scale-test</b>：U177だけをつなぎ，<code>found 0x26</code> のあと重さが0.5秒ごとに出れば成功．<code>t</code> を送るとゼロ合わせ．<code>NOT FOUND</code> と出たら黄と白の線を入れ替える．</li></ul>
+    </div></div>
+  </div>
+</section>
+
+<div class="day"><h2>12月11日（金）</h2><span class="date">2026-12-11</span></div>
+
+<section class="scene" id="s37">
+  <div class="scene-head"><h3>持ち出す時間帯なしで通知させる</h3><span class="time">17:52〜17:55</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">17:52</span></div><div class="body">door-testのコードは持ち出す時間帯を設定していなくても，扉を開けたら通知が来るようになっている？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">17:53</span></div><div class="body"><p>いいえ，今のdoor-testは時間帯の設定が必要です．スケッチは扉の開閉をMacへ送るだけで，通知を出すかどうかはMac側のサーバが本番と同じルールで判断しています．時間帯を設定しなくても通知が来るように，テスト用の設定を追加することもできます．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">17:53</span></div><div class="body">時間帯を設定しなくても通知が来るように修正して</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">17:55</span></div><div class="body"><p>修正しました（PR #26）．door-testがMacへの報告に「テスト」の印を付け，Macはその時だけ時間帯を見ずに判定します．本番のtrayはこの印を付けないので，本番の動きは変わりません．持ち主の設定，持ち主が外出中でないこと，同じ物の通知は5分に1回まで，という条件は今まで通りです．サーバのテストは78件すべて通りました．</p></div></div>
+  </div>
+</section>
+
+<section class="scene" id="s38">
+  <div class="scene-head"><h3>R4はWi-FiとBluetoothを同時に使えない</h3><span class="time">17:58〜18:16</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">17:58</span></div><div class="body">扉センサーを受信していない様子．
+アプリ上に「扉センサー未受信」と出ている</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">17:59</span></div><div class="body">
+      <p>原因はほぼ分かりました．UNO R4 WiFiはWi-FiとBluetooth（BLE）を同時に使えません．door-sniffはBLEだけだったので受信できましたが，door-testとtrayはWi-FiでMacにつないだままBLEで受けようとしていたので受信できません．最初の設計の段階で私が見落としていました．すみません．</p>
+      <p>扉センサーの電波をどこで受けるかを選んでください．</p>
+      <ul><li><b>A：Macで受ける（おすすめ）</b>：MacのBluetoothで扉センサーを受け，R4は重さだけ送る．受信の仕組みは作ってあり，部品の追加と設定の変更だけで済む．</li><li><b>B：R4でWi-FiとBLEを切り替える</b>：R4が交互に切り替えて使う．切り替えのたびに数秒は受信も送信もできず，動きが不安定になるおそれがある．</li></ul>
+      <p>念のため，シリアルモニタに <code>BLE.begin() failed</code> と出ていないかも教えてください．</p>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:01</span></div><div class="body">BLE.begin() failedと出ている．最初は「B」の案で進めたい</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:03</span></div><div class="body"><p>Bの案でdoor-testを作り直しました．R4はふだんBluetoothで扉センサーを待ち，扉が開いた時，<code>p</code> などを送った時，または15秒たった時に，Wi-Fiに切り替えてMacへ送り，またBluetoothに戻ります．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:08</span></div><div class="body">18:06:10.903 -&gt; 131.3s  BLE: listening for the door sensor
+18:06:27.017 -&gt; 147.4s  WiFi: 0.0.0.0  (95 ms)
+18:06:37.818 -&gt; 158.2s  sent to Mac
+18:06:38.935 -&gt; BLE.begin() failed
+（同じ流れのくり返しのため省略）
+
+一回も扉センサーの電波を受信できなかった</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:10</span></div><div class="body"><p>原因は2つありました．R4の <code>BLE.end()</code> は無線モジュール（ESP32）側のBluetoothを止めないため，2回目の <code>BLE.begin()</code> が失敗していました．また，IPアドレスが付く前に送り始めていました．切り替えるたびに無線モジュールへ直接命令を送ってBluetoothとWi-Fiを確実に止め，IPアドレスが付くまで待ってから送るように直しました（PR #27）．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:12</span></div><div class="body">18:10:43.656 -&gt; 2.2s  WiFi: 192.168.1.15  (2228 ms)
+18:11:17.787 -&gt; 22.6s  send failed (is the server running?)
+18:11:18.939 -&gt; BLE.begin() failed
+18:11:18.939 -&gt; 23.7s  BLE: listening for the door sensor
+18:11:44.980 -&gt; HCIEND failed</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:12</span></div><div class="body">
+      <p>ログから分かったのは，R4は一度Wi-Fiを使うと，無線モジュールを再起動するまでBluetoothを使えないということです．起動直後のBluetoothや，Bluetoothの後のWi-Fiは動いていました．次はどちらで試すかを選んでください．</p>
+      <ul><li><b>A：Macで受ける（おすすめ）</b>：扉センサーはMacのBluetoothで受け，R4はWi-Fiだけ使う．</li><li><b>B：R4で無線モジュールを毎回再起動</b>：Wi-FiからBLEに戻るたびにESP32を再起動する．そのたびにシリアルモニタが切れ，テストの操作もしにくくなる．</li></ul>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:13</span></div><div class="body">最初は扉センサーを受信可能にしておく→受信したらWiFiに切り替える
+
+上記の方法は不可能？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:13</span></div><div class="body"><p>可能です．その方式で作り直します．Bluetoothを使ってからWi-Fiに切り替えることはできていて，できないのはWi-FiからBluetoothに戻る方向だけです．そこで「扉を受信→Wi-Fiで送る→ESP32を再起動して待ち受けに戻る」という形にします．再起動のたびにシリアルモニタが一瞬切れ，戻るまでの数秒間は扉の電波を受けられません．</p></div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:16</span></div><div class="body"><p>新しいdoor-testができました（PR #27）．設定画面の「トレイの通信切れ（秒）」を3600にして，シリアルモニタに <code>sent to Mac</code> → <code>ESP32 restart -&gt; BLE</code> → <code>BLE: listening for the door sensor</code> と出るか，扉を開け閉めして <code>OPEN</code>・<code>CLOSE</code> が出るかを見てください．</p></div></div>
+    <div class="decision"><b>決定</b><span>R4はふだんBLEで扉センサーを待ち，送る時だけWi-Fiにつなぎ，送ったらESP32を再起動してBLEに戻る方式にする（flanの案）．</span></div>
+  </div>
+</section>
+
+<section class="scene" id="s39">
+  <div class="scene-head"><h3>再起動方式の試験と通知の確認</h3><span class="time">18:16〜18:48</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">18:16</span></div><div class="body">一回扉が開いたり，閉じたりした後にトレーからものを取る．その後に扉センサーをすぐに受け取れなくても，忘れたものを取れているのだから，目的を果たせている．→問題ないのでは？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:16</span></div><div class="body">
+      <p>はい，その流れなら問題ありません．扉が開いたらすぐMacに送って通知が出るので，その後の約10秒間に扉の電波を受けられなくても，忘れ物に気づいて取りに戻れれば目的は果たせています．</p>
+      <p>注意が必要なのは逆の順番の時だけです．物を取った時も重さを送るので，鍵だけ取ってすぐ扉を開けると，その「開」を受け損ねる場合があります．本番のtrayでは，物を取った時はすぐ送らず，扉が開いた時にまとめて送るようにすれば避けられます．</p>
+    </div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:19</span></div><div class="body">18:17:02.794 -&gt; 33.1s  WiFi: could not connect
+18:18:16.286 -&gt; 44.7s  ESP32 restart -&gt; BLE (serial monitor may disconnect for a few seconds)
+18:18:30.827 -&gt; BLE.begin() failed
+（再起動と失敗のくり返しのため省略）
+18:19:02.944 -&gt; 91.2s  BLE: gave up (press the reset button)</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:19</span></div><div class="body"><p>一度USBケーブルを抜いて挿し直してから，もう一度試してもらえますか？シリアルモニタが一度も切れていないので，ESP32の再起動命令が効いていません．これまでの試行でESP32が命令を受け付けない状態に固まっている可能性が高く，電源を入れ直す必要があります．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:22</span></div><div class="body">18:20:28.040 -&gt; 9.5s  BLE: listening for the door sensor
+18:20:29.058 -&gt; 9.5s  PUT  weight=150.0
+18:20:29.058 -&gt; 9.5s  OPEN (manual)  open_count=1
+18:20:29.058 -&gt; 9.5s  TAKE weight=100.0
+（PUT・TAKE・OPEN (manual) が数十行続くため省略）
+18:20:32.350 -&gt; 12.8s  WiFi: 192.168.1.15  (3072 ms)
+18:20:34.522 -&gt; 14.9s  sent to Mac
+18:20:34.653 -&gt; 15.1s  ESP32 restart -&gt; BLE (serial monitor may disconnect for a few seconds)
+18:20:35.673 -&gt; 18.4s  BLE: listening for the door sensor
+（同様の行が続くため省略）
+
+
+なぜかトレイに置かれている重量が増えている．また，扉センサーを開けても通知が来ない</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:23</span></div><div class="body"><p>ESP32の再起動とBluetoothの受信はうまく動いていました．重さが増えたのは，再起動のたびにESP32が出す起動メッセージ（英字の文字列）がR4に流れ込み，その中の <code>p</code>・<code>t</code>・<code>d</code> の文字をキー入力と取り違えていたためです．<code>OPEN (manual)</code> が勝手に何十回も出ていたのも同じ理由です．再起動の後3秒間は文字を受け付けないように直しました．通知が来なかったのも，この取り違えで重さと開いた回数がでたらめになっていたためだと思います．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:28</span></div><div class="body">取ったようにするには？</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:28</span></div><div class="body"><p>シリアルモニタから <code>t</code> を送ってください．にせの重さが50g減り，Macは「物を取った」と判断します．<code>BLE: listening for the door sensor</code> と出てから3秒たった後に送り，<code>sent to Mac</code> → <code>BLE: listening…</code> と出てから次の操作をしてください．置いた状態に戻す時は <code>p</code> を送ります．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:34</span></div><div class="body">アプリの画面を開いていないと通知が来ない．
+アプリを裏で開いておいて，扉センサーを開けアプリを開いてみてみるとサーバとの接続が切れてしまっている．</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:34</span></div><div class="body"><p>サーバとの接続が切れるのは正常な動きです．iPhoneは裏にしたページの通信を止めるためで，画面を開いていない時の通知はWeb Pushで届けています．警告の宛先の家族（物の持ち主）に，このスマホが通知先として登録されていない可能性が高いです．設定画面の「スマホへの通知」の表示，アプリを閉じた状態で「テスト通知」が届くか，Macのログに通知の失敗が出ていないかを確かめてください．アプリはホーム画面に追加したアイコンから開いている必要があります．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:38</span></div><div class="body">アプリに表示される「出かけない」を押しても，マトリクスの表示が消えない</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:39</span></div><div class="body"><p>直しました．今のdoor-testは扉が開いた時と <code>p</code>・<code>t</code> を送った時にしかMacとつながらず，LEDの表示はMacからの返事で決まるため，「出かけない」を押してもR4は次に送る時まで知ることができませんでした．LEDに警告を出している間は，30秒ごとにMacへ聞きに行くようにしました．</p></div></div>
+    <div class="msg user"><div class="who">flan <span class="tm">18:48</span></div><div class="body">（スマホのロック画面に通知が届いた画面の写真を送付）
+通知を確認した</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:48</span></div><div class="body"><p>ロック画面に通知が届きましたね．これで「扉が開く → R4が受信 → Macで判定 → スマホにWeb Push」の流れが，時間帯を設定しなくても実機で動くことを確かめられました．本番のtrayは，まだWi-FiとBluetoothを同時に使おうとする作りのままです．</p></div></div>
+    <div class="decision"><b>確認</b><span>扉が開く → R4が受信 → Macで判定 → スマホにWeb Push の流れを，実機（door-test）で確認できた．</span></div>
+  </div>
+</section>
+
+<section class="scene" id="s40">
+  <div class="scene-head"><h3>本番のトレイも同じ方式に</h3><span class="time">18:49〜18:51</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">18:49</span></div><div class="body">本番のコードも変更して</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">18:51</span></div><div class="body">
+      <p>本番のtrayも同じ方式に変更しました（PR #27に追加）．実機ではまだ確かめていません．</p>
+      <ul><li>扉が開いた時と，物を置いた時はすぐにMacへ送る．</li><li>物を取った時は，扉が開くまで最大15秒待ってからまとめて送る（取ってすぐ扉を開けると受け損ねる問題を避けるため）．</li><li>LEDに警告を出している間は30秒ごと，それ以外は10分ごとに送る．</li><li>「トレイの通信切れ」の初期値を10秒から1800秒にし，Macに届くまで数秒遅れるので，登録の案内を「15秒以内に置く」にした．</li></ul>
+    </div></div>
+  </div>
+</section>
+
+<section class="scene" id="s41">
+  <div class="scene-head"><h3>変更を全ての仕様書に反映</h3><span class="time">18:59〜19:05</span></div>
+  <div class="log">
+    <div class="msg user"><div class="who">flan <span class="tm">18:59</span></div><div class="body">変更になったものを全ての仕様書に適応して</div></div>
+    <div class="msg ai"><div class="who">Claude <span class="tm">19:05</span></div><div class="body">
+      <p>全部の仕様書に反映しました．直したのは次の3点です．</p>
+      <ul><li>開いた回数は電波に入っていないので，R4が「閉→開」を数える．</li><li>R4はWi-FiとBLEを切り替えて使う（扉が開いた時・物を置いた時はすぐ送る，取った時は最大15秒待つ，警告中は30秒ごと，ほかは10分ごと）．</li><li>通信切れは1800秒，登録の案内は「15秒以内」．</li></ul>
+      <p>反映先は，仕様書第2版，コード仕様書（4章の解読表も直した），購入リスト（注意書きを1行足しただけ），リポジトリのdocs/とシステム構成図（PR #28），Macの実装仕様書です．</p>
+    </div></div>
+  </div>
+</section>
+
 <footer>
-  作成：2026年12月2日，更新：2026年12月4日．プロジェクトのチャットと作業スレッドの記録をもとに，生成AI（Claude）がまとめました．
+  作成：2026年12月2日，更新：2026年12月14日．プロジェクトのチャットと作業スレッドの記録をもとに，生成AI（Claude）がまとめました．
 </footer>
 </div>
 
