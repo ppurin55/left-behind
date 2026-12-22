@@ -29,7 +29,7 @@ module.exports = function deviceRoutes({ bus, clock, settings, deviceCmds, weigh
       });
     }
     const cmd = deviceCmds.forTray(now);
-    if (cmd.tare) weightTracker.reset(); // ゼロ合わせの後は最初の安定値を前回値にする
+    if (cmd.tare) weightTracker.zeroed(); // 空のトレイを 0g にした
     res.json(cmd);
   });
 

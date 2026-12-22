@@ -910,11 +910,13 @@ onReport(report)  // bus 'report'
 
 1. `report.stable !== true` か `weight_g` が無ければ `candidateCount = 0` で終わる．
 2. `candidate` があり `|weight_g − candidate| ≤ stable_g` なら `candidateCount++`，`candidate = (candidate + weight_g) / 2`．そうでなければ `candidate = weight_g, candidateCount = 1`．
-3. `candidateCount < 2` なら終わる．
-4. `confirmed === null`（起動直後・ゼロ合わせ直後）なら `confirmed = candidate` とし，登録中なら `registration.onSettled()`，そうでなければ `matcher.onSteady(candidate)` を呼んで終わる．
+3. `candidateCount < 2` なら，その値を `pending` に覚えて終わる．`tick()` で最後の報告から10秒たっても `pending` が残っていれば，その値で 4 以降に進む（tray は1回の通信で2回送る．片方しか安定しなかった時，R4 は送れた重さを次の通信（最大10分後）まで送り直さないため）．
+4. `confirmed === null`（起動直後）なら `confirmed = candidate` とし，登録中なら `registration.onSettled()`，そうでなければ `matcher.onSteady(candidate)` を呼んで終わる．
 5. `delta = candidate − confirmed`．`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）とし，4 と同じ関数を呼んで終わる．
 6. `confirmed = candidate`，`bus.emit('weight.settled', { weight_g: 丸め(candidate), delta_g: 丸め(delta), ts })`．
 7. `candidateCount = 0` に戻す（同じ値で何度も出さない）．
+
+ゼロ合わせをした時は `zeroed()` で `confirmed = 0` にする（すぐ後に置いた物も「増えた」と分かるように）．
 
 ### 9.3 matcher.js
 
@@ -943,7 +945,9 @@ return { type: delta < 0 ? 'take' : 'return', items: top.combo, error_g: round1(
 
 `onSettled()`：結果を tray_events に保存し，take なら `trayState.setOnTray(ids, false)`，return なら true．`bus.emit('tray.event', row)`．unknown の時はトレイの一覧を変えない．
 
-ただし，確定した重さが `tolerance_g` 未満（ほぼ0．マイナスも含む）ならトレイは空とみなす：
+記録ではトレイに何も無い時に重さが増え，差分で照合できなければ，合計の重さそのものでもう一度照合する（前回値のゼロがずれていた時のため）．
+
+また，確定した重さが `tolerance_g` 未満（ほぼ0．マイナスも含む）ならトレイは空とみなす：
 
 - `onSettled()`：重さが減って空になったら，照合の結果によらず，トレイにあることになっている物を全部 take にする（照合と違う物まで含めた時は `error_g` は null）．
 - `onSteady(weight_g)`：差分なしで確定した時（起動直後など）に空なら，残っている記録だけを消して `tray.updated` を出す．いつ取られたか分からないので tray_events には残さず，共用の物の「誰が持ち出したか」も聞かない．
@@ -962,7 +966,7 @@ onSettled({ weight_g })
 tick(now)             // 1秒ごとに register.progress，deadline を過ぎたら失敗
 ```
 
-`base` は `start()` の時点の `weightTracker` の `confirmed`．無ければ（起動直後・ゼロ合わせ直後）最後の安定した重さ，それも無ければ最初に確定した重さを使う（`weightTracker.reset()` はゼロ合わせ前の重さも捨てる）．`tick()` で `deadline` を過ぎた時，最後の報告が安定していて `base` から `min_item_g` 以上増えていれば，2回続いていなくてもその重さで判定し，`weightTracker.accept()` で前回値にする．`onSettled` での判定と失敗の理由（`too_close`，`decreased`，`timeout`，`unstable`，`too_light`）はコード仕様書9.3と同じ．成功したら `db.items.insert({ ..., weight_g: diff, on_tray: 1 })`，tray_events に `type='register'` を残し，`trayState.setOnTray([id], true)`．
+`base` は `start()` の時点の `weightTracker` の `confirmed`．無ければ（起動直後）最後の安定した重さ，それも無ければ最初に確定した重さを使う．`tick()` で `deadline` を過ぎた時，最後の報告が安定していて `base` から `min_item_g` 以上増えていれば，2回続いていなくてもその重さで判定し，`weightTracker.accept()` で前回値にする．`onSettled` での判定と失敗の理由（`too_close`，`decreased`，`timeout`，`unstable`，`too_light`）はコード仕様書9.3と同じ．成功したら `db.items.insert({ ..., weight_g: diff, on_tray: 1 })`，tray_events に `type='register'` を残し，`trayState.setOnTray([id], true)`．
 
 ### 9.5 doorParser.js
 
@@ -1214,6 +1218,9 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T55 | matcher | 5.2g がある記録で 4.6 → 5，安定していない 0 | 一覧は変わらない |
 | T56 | registration | ゼロ合わせの後に 0 が1回だけ届き，start → 57, 57（API 経由） | 成功，items に 57g |
 | T57 | registration | start → +57 が1回だけ届いて時間切れ | 成功，items に 57g．後から同じ重さが届いても tray.event なし |
+| T58 | checkouts | 共用の鍵27gを取った後，27（安定）と 26（不安定）が届いて10秒 | return [鍵]，checkout は returned |
+| T59 | checkouts | 鍵を取った後の5.4gでゼロ合わせ，0 が1回 → 27, 27 | 同上 |
+| T60 | checkouts | 鍵を取った後の5.4gから 27, 27（差分21.6g） | 同上 |
 | T09 | registration | start → 時間内（register_timeout_s）に +85 で安定 | 成功，items に 85g |
 | T10 | registration | 何も置かない | timeout |
 | T11 | registration | +3g | too_light |
@@ -1328,6 +1335,6 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 重さの確認ページ（2026-12-16） | U177 だけのテスト用に `arduino/scale-web-test`（Wi-Fi につなぎっぱなしで2秒ごとに送る．扉は送らない）と，画面 `public/scale-test.html` を足した．画面は WS の `weight.live` で今の重さを，`weight.settled` で確定した増減を出し，ゼロ合わせは `POST /api/tare` を使う．ナビには出さない（URL を直接開く）．使い方は `arduino/TESTS.md` |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
-**テスト**: 10章の T01〜T57（T34〜T37 は削除）に，境界の確認を足して86件（2026-12-22）．すべて通る（`npm test`）．
+**テスト**: 10章の T01〜T60（T34〜T37 は削除）に，境界の確認を足して89件（2026-12-22）．すべて通る（`npm test`）．
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので，初めて書き込む時にコンパイルエラーが出たら直す．特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と，U177 のレジスタ表．

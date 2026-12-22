@@ -75,7 +75,7 @@ test('T57 安定した報告が1回だけでも、時間切れの時にその重
 
 test('ゼロ合わせの前の重さを基準にしない', () => {
   const s = ready();
-  s.weightTracker.reset();
+  s.weightTracker.zeroed();
   s.registration.start({ name: 'イヤホン', code: 'EAR' });
   s.put(0);
   assert.equal(s.of('register.failed').length, 0);

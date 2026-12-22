@@ -52,3 +52,38 @@ test('戻したら returned、警告も消える', () => {
   assert.equal(c().state, 'returned');
   assert.equal(who(s), undefined);
 });
+
+/** 鍵（共用、27g）を取った後の状態 */
+function keyTaken(left) {
+  const s = setup();
+  const key = addItem(s, { name: '鍵', code: 'KEY', weight_g: 27 });
+  s.put(27 + left); s.put(left);
+  assert.equal(s.db.items.get(key.id).on_tray, false);
+  const returned = () => s.db.items.get(key.id).on_tray && s.db.checkouts.recent('2000-01-01')[0].state === 'returned';
+  return { s, returned };
+}
+
+test('T58 安定した報告が1回だけでも、10秒たてば「戻した」になる', () => {
+  const { s, returned } = keyTaken(0);
+  s.report(27); s.report(26, false); // 2回目は揺れていた
+  s.tick();
+  assert.equal(returned(), false);
+  s.clock.advance(10); s.tick();
+  assert.equal(returned(), true);
+  s.put(27); // 次の通信で同じ重さが届いても、別の変化にしない
+  assert.equal(s.of('tray.event').length, 2);
+});
+
+test('T59 取った後にゼロ合わせをして、すぐ戻しても「戻した」になる', () => {
+  const { s, returned } = keyTaken(5.4);
+  s.weightTracker.zeroed();
+  s.report(0); // ゼロ合わせの後の報告は1回だけ
+  s.put(27);
+  assert.equal(returned(), true);
+});
+
+test('T60 空の時のずれが消えていても、合計の重さで「戻した」になる', () => {
+  const { s, returned } = keyTaken(5.4);
+  s.put(27); // 差分は 21.6g だが、合計は鍵の重さ
+  assert.equal(returned(), true);
+});

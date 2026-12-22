@@ -33,6 +33,8 @@ function createMatcher({ db, clock, bus, settings, trayState }) {
   function onSettled({ delta_g, weight_g, ts }) {
     const pool = delta_g < 0 ? trayState.itemsOnTray() : trayState.itemsOffTray();
     let r = match(delta_g, pool, settings.get('tolerance_g'));
+    // 何も無いはずのトレイに置いた時は、合計の重さそのものでも照合する（前回値のゼロがずれていても分かるように）
+    if (delta_g > 0 && r.type === 'unknown' && !trayState.itemsOnTray().length) r = match(weight_g, pool, settings.get('tolerance_g'));
     // 減って空になったら、照合の結果によらず、残っていた物は全部取られた
     if (delta_g < 0 && isEmpty(weight_g) && pool.length > r.items.length) r = { type: 'take', items: pool, error_g: null };
     const ids = r.items.map((i) => i.id);
