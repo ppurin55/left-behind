@@ -84,30 +84,44 @@ const DoorState noDoor = {};
 
 // BLE を止めて Wi-Fi で Mac へ送り、ESP32 を再起動して BLE に戻る
 void sendViaWifi() {
+  // 扉が開いた時は、待っている間に測ってあった安定値をそのまま使い、測り直しの約1秒×2回を省く。
+  // 重さが前に送った値と同じなら、確定させる物が無いので1回で送る。
+  bool quick = doorPending && reading.valid && reading.stable;
+  bool same = !isnan(lastSentStable) && fabs(reading.weight_g - lastSentStable) < SEND_DELTA_G;
+  const int sends = quick && same ? 1 : SENDS_PER_WIFI;
+
   if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
   unsigned long t0 = millis();
   lastSendMs = t0;
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }
-  bool ok = false;
+  Serial.print("WiFi "); Serial.print(millis() - t0); Serial.println(" ms");
+  bool ok = false, doorSent = false;
   if (hasIp()) {
-    for (int i = 0; i < SENDS_PER_WIFI; i++) {
-      Reading r = freshReading();   // 2回とも安定なら Mac が重さを確定する
-      if (r.valid) reading = r;
+    for (int i = 0; i < sends; i++) {
+      if (!quick) {
+        Reading r = freshReading();   // 2回とも安定なら Mac が重さを確定する
+        if (r.valid) reading = r;
+      }
       Serial.print("weight "); Serial.print(reading.weight_g, 1); Serial.println(reading.stable ? " g stable" : " g unstable");
-      // 1回目は重さだけ、2回目に扉を付ける（取った物が確定してから扉を判定させるため）
-      bool last = i == SENDS_PER_WIFI - 1;
+      // 扉は最後の回に付ける（取った物が確定してから扉を判定させるため）
+      bool last = i == sends - 1;
       if (linkSend(++seq, millis(), reading, last ? door : noDoor, cmd)) {
         ok = true;
+        if (last) doorSent = true;
         if (reading.stable) lastSentStable = reading.weight_g;
-        if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; }
+        if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; quick = false; }   // 測っておいた値はもう使えない
       }
     }
   }
   lastSendOk = ok;
-  Serial.println(ok ? "sent to Mac" : "send failed");
-  if (ok) { lastOkMs = millis(); doorPending = false; takeWaiting = false; }
-  else nextTryMs = millis() + 10000;
+  Serial.print(ok ? "sent to Mac " : "send failed "); Serial.print(millis() - t0); Serial.println(" ms");
+  if (ok) {
+    lastOkMs = millis(); takeWaiting = false;
+    matrixShow(cmd.matrix, cmd.blink);   // BLE に戻るのを待たずに LED を変える
+  }
+  if (doorSent) doorPending = false;
+  if (!ok || doorPending) nextTryMs = millis() + 10000;   // 扉だけ届かなかった時も送り直す
   restartEsp();
   startBle();
 }

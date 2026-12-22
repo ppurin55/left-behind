@@ -5,6 +5,8 @@
 
 static String target;
 static unsigned long lastScanMs = 0;
+static bool afterGap = false;                      // BLE を止めていた後，まだ電波を受けていない
+static const unsigned long REOPEN_GAP_MS = 10000;  // 1回の開閉で続く電波（数秒）を2回に数えないための間隔
 
 static void startScan() {
   BLE.stopScan();
@@ -20,6 +22,7 @@ bool doorBegin(const char* address) {
     return false;
   }
   startScan();
+  afterGap = true;
   return true;
 }
 
@@ -65,6 +68,7 @@ bool doorPoll(DoorState& s) {
 
   bool wasOpen = s.open;
   bool wasSeen = s.seen;
+  unsigned long prevSeenMs = s.lastSeenMs;
   if (!doorDecode(sd, sdLen, s)) return false;
   s.seen = true;
   s.lastSeenMs = millis();
@@ -74,7 +78,11 @@ bool doorPoll(DoorState& s) {
 
   // 電波に開閉の回数は無い（バイト4〜5は人感の経過秒）．同じ電波が約0.1秒おきに何度も届くので，
   // 「閉→開」に変わった時だけ R4 が数える．
-  if (wasSeen && !wasOpen && s.open) {
+  // Wi-Fi で送っている間に閉まると，その「閉」は受けられない．BLE に戻って最初の電波が「開」なら，
+  // その間に閉まってまた開いたとみなして数える（数えないと次の開扉を逃す）．
+  bool reopened = afterGap && wasOpen && !s.stuck && s.lastSeenMs - prevSeenMs > REOPEN_GAP_MS;
+  afterGap = false;
+  if (wasSeen && s.open && (!wasOpen || reopened)) {
     s.openCount++;
     return true;
   }
