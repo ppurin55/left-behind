@@ -911,8 +911,8 @@ onReport(report)  // bus 'report'
 1. `report.stable !== true` か `weight_g` が無ければ `candidateCount = 0` で終わる．
 2. `candidate` があり `|weight_g − candidate| ≤ stable_g` なら `candidateCount++`，`candidate = (candidate + weight_g) / 2`．そうでなければ `candidate = weight_g, candidateCount = 1`．
 3. `candidateCount < 2` なら終わる．
-4. `confirmed === null`（起動直後・ゼロ合わせ直後）なら `confirmed = candidate` とし，登録中でなければ `matcher.onSteady(candidate)` を呼んで終わる．
-5. `delta = candidate − confirmed`．`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）とし，4 と同じく `matcher.onSteady(candidate)` を呼んで終わる．
+4. `confirmed === null`（起動直後・ゼロ合わせ直後）なら `confirmed = candidate` とし，登録中なら `registration.onSettled()`，そうでなければ `matcher.onSteady(candidate)` を呼んで終わる．
+5. `delta = candidate − confirmed`．`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）とし，4 と同じ関数を呼んで終わる．
 6. `confirmed = candidate`，`bus.emit('weight.settled', { weight_g: 丸め(candidate), delta_g: 丸め(delta), ts })`．
 7. `candidateCount = 0` に戻す（同じ値で何度も出さない）．
 
@@ -962,7 +962,7 @@ onSettled({ weight_g })
 tick(now)             // 1秒ごとに register.progress，deadline を過ぎたら失敗
 ```
 
-`base` は `start()` の時点の `weightTracker` の `confirmed`．`onSettled` での判定と失敗の理由（`too_close`，`decreased`，`timeout`，`unstable`，`too_light`）はコード仕様書9.3と同じ．成功したら `db.items.insert({ ..., weight_g: diff, on_tray: 1 })`，tray_events に `type='register'` を残し，`trayState.setOnTray([id], true)`．
+`base` は `start()` の時点の `weightTracker` の `confirmed`．無ければ（起動直後・ゼロ合わせ直後）最後の安定した重さ，それも無ければ最初に確定した重さを使う（`weightTracker.reset()` はゼロ合わせ前の重さも捨てる）．`tick()` で `deadline` を過ぎた時，最後の報告が安定していて `base` から `min_item_g` 以上増えていれば，2回続いていなくてもその重さで判定し，`weightTracker.accept()` で前回値にする．`onSettled` での判定と失敗の理由（`too_close`，`decreased`，`timeout`，`unstable`，`too_light`）はコード仕様書9.3と同じ．成功したら `db.items.insert({ ..., weight_g: diff, on_tray: 1 })`，tray_events に `type='register'` を残し，`trayState.setOnTray([id], true)`．
 
 ### 9.5 doorParser.js
 
@@ -1212,6 +1212,8 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T53 | matcher | 50g・5.2g がトレイにある記録のまま，起動直後に −0.6 | 一覧が空になる．tray_events には残さない |
 | T54 | matcher | 同じ記録で 20 → 0.5（照合できない減り方） | take [両方] |
 | T55 | matcher | 5.2g がある記録で 4.6 → 5，安定していない 0 | 一覧は変わらない |
+| T56 | registration | ゼロ合わせの後に 0 が1回だけ届き，start → 57, 57（API 経由） | 成功，items に 57g |
+| T57 | registration | start → +57 が1回だけ届いて時間切れ | 成功，items に 57g．後から同じ重さが届いても tray.event なし |
 | T09 | registration | start → 時間内（register_timeout_s）に +85 で安定 | 成功，items に 85g |
 | T10 | registration | 何も置かない | timeout |
 | T11 | registration | +3g | too_light |
@@ -1326,6 +1328,6 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 重さの確認ページ（2026-12-16） | U177 だけのテスト用に `arduino/scale-web-test`（Wi-Fi につなぎっぱなしで2秒ごとに送る．扉は送らない）と，画面 `public/scale-test.html` を足した．画面は WS の `weight.live` で今の重さを，`weight.settled` で確定した増減を出し，ゼロ合わせは `POST /api/tare` を使う．ナビには出さない（URL を直接開く）．使い方は `arduino/TESTS.md` |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
-**テスト**: 10章の T01〜T55（T34〜T37 は削除）に，境界の確認を足して83件（2026-12-22）．すべて通る（`npm test`）．
+**テスト**: 10章の T01〜T57（T34〜T37 は削除）に，境界の確認を足して86件（2026-12-22）．すべて通る（`npm test`）．
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので，初めて書き込む時にコンパイルエラーが出たら直す．特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と，U177 のレジスタ表．

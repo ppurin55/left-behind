@@ -61,3 +61,24 @@ test('T15 登録中にもう一度 start すると busy', () => {
   s.registration.start({ name: '財布', code: 'WAL' });
   assert.throws(() => s.registration.start({ name: '鍵', code: 'KEY' }), { code: 'busy' });
 });
+
+test('T57 安定した報告が1回だけでも、時間切れの時にその重さで登録する', () => {
+  const s = ready();
+  s.registration.start({ name: 'イヤホン', code: 'EAR' });
+  s.report(157);
+  clock.advance(s.settings.get('register_timeout_s') + 1); s.tick();
+  assert.equal(s.of('register.failed').length, 0);
+  assert.equal(s.of('register.done')[0].item.weight_g, 57);
+  s.put(157); // 後から同じ重さが届いても、別の変化にしない
+  assert.equal(s.of('tray.event').length, 0);
+});
+
+test('ゼロ合わせの前の重さを基準にしない', () => {
+  const s = ready();
+  s.weightTracker.reset();
+  s.registration.start({ name: 'イヤホン', code: 'EAR' });
+  s.put(0);
+  assert.equal(s.of('register.failed').length, 0);
+  s.put(57);
+  assert.equal(s.of('register.done')[0].item.weight_g, 57);
+});

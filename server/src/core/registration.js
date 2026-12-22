@@ -20,7 +20,7 @@ function createRegistration({ db, clock, bus, settings, trayState, weightTracker
     if (st.active) { const e = new Error('ほかの物を登録中です'); e.code = 'busy'; throw e; }
     if (!trayState._state.online) { const e = new Error('トレイと通信できません'); e.code = 'tray_offline'; throw e; }
     const now = clock.now();
-    const base = weightTracker.confirmed() ?? weightTracker.current().weight_g ?? 0;
+    const base = weightTracker.confirmed() ?? weightTracker.current().weight_g; // まだ分からなければ null（最初の確定値を基準にする）
     st = { active: true, name, owner_member_id, code, base, startedAt: now, deadline: addSeconds(now, settings.get('register_timeout_s')) };
     progress(now);
     return status();
@@ -42,6 +42,7 @@ function createRegistration({ db, clock, bus, settings, trayState, weightTracker
   /** 重さが確定した時（weightTracker から、登録中だけ呼ばれる） */
   function onSettled({ weight_g, ts }) {
     if (!st.active) return;
+    if (st.base == null) { st.base = weight_g; return; }
     const diff = round1(weight_g - st.base);
     const minItem = settings.get('min_item_g');
     if (diff <= -minItem) return fail('decreased');
@@ -69,7 +70,11 @@ function createRegistration({ db, clock, bus, settings, trayState, weightTracker
     if (now >= st.deadline) {
       const cur = weightTracker.current();
       if (!cur.stable) return fail('unstable');
-      const diff = (cur.weight_g ?? st.base) - st.base;
+      const diff = st.base == null || cur.weight_g == null ? 0 : cur.weight_g - st.base;
+      if (diff >= settings.get('min_item_g')) { // 安定した報告が1回だけ届いていた。その値で決める
+        weightTracker.accept(cur.weight_g);
+        return onSettled({ weight_g: cur.weight_g, ts: now });
+      }
       if (diff >= 1 && diff < settings.get('min_item_g')) return fail('too_light');
       return fail('timeout');
     }

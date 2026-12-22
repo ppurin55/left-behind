@@ -111,3 +111,21 @@ test('R4 の報告の test: true は door.reading に渡る（無ければ false
     assert.deepEqual(got, [true, false]);
   } finally { await close(); }
 });
+
+test('T56 ゼロ合わせの直後でも、置いた物を登録できる', async () => {
+  const { call, close } = await server();
+  let seq = 0;
+  const send = (weight_g) => call('POST', '/api/device/report', { device: 'tray-01', seq: ++seq, weight_g, stable: true });
+  try {
+    await send(56.9); await send(56.9);
+    await call('POST', '/api/tare');
+    const r = await send(56.9);        // この返事でゼロ合わせ
+    assert.equal(r.body.tare, true);
+    await send(0);                     // tray は1回の通信で2回送るので、ゼロ合わせ後の値は1回だけ
+    await call('POST', '/api/items/register', { name: 'イヤホン', code: 'EAR' });
+    await send(57); await send(57);
+    const items = (await call('GET', '/api/items')).body;
+    assert.equal(items.length, 1);
+    assert.equal(items[0].weight_g, 57);
+  } finally { await close(); }
+});
