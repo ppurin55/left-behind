@@ -314,7 +314,7 @@ UNO R4 WiFi は Wi-Fi と BLE を同時に使えず，一度 Wi-Fi を使うと�
 | LED に警告を出している間 | 30秒（`LED_REFRESH_MS`）ごと |
 | それ以外 | 10分（`CHECKIN_MS`）ごと．Mac の `tray_offline_s`（1800秒）はこれより長くする |
 
-1回の Wi-Fi 接続で2回送り，1回目は重さだけ，2回目に扉を付ける（取った物を確定させてから扉を判定させるため）．Wi-Fi に15秒つながらない時や送信に失敗した時は，NET を出して10秒後に送り直す．ESP32 の再起動につられて R4 も再起動した時に送り直しを繰り返さないよう，EEPROM に印を残す．`USE_BLE 0`（扉を Mac で受ける）の時は，Wi-Fi につなぎっぱなしで2秒ごとに送る．
+1回の Wi-Fi 接続で2回送り，1回目は重さだけ，2回目に扉を付ける（取った物を確定させてから扉を判定させるため）．送る前に毎回約1秒測り直す．ただし扉が開いた時は，待っている間に測ってあった安定値を使って測り直しを省き，重さが前に送った値と変わっていなければ1回だけ送る（2026-12-22）．送り終えたら，BLE に戻るのを待たずに LED を変える．扉を付けた回が届かなかった時は，扉を10秒後に送り直す．Wi-Fi に15秒つながらない時や送信に失敗した時は，NET を出して10秒後に送り直す．ESP32 の再起動につられて R4 も再起動した時に送り直しを繰り返さないよう，EEPROM に印を残す．`USE_BLE 0`（扉を Mac で受ける）の時は，Wi-Fi につなぎっぱなしで2秒ごとに送る．
 
 ```cpp
 #include <WiFiS3.h>
@@ -391,30 +391,44 @@ const DoorState noDoor = {};
 
 // BLE を止めて Wi-Fi で Mac へ送り、ESP32 を再起動して BLE に戻る
 void sendViaWifi() {
+  // 扉が開いた時は、待っている間に測ってあった安定値をそのまま使い、測り直しの約1秒×2回を省く。
+  // 重さが前に送った値と同じなら、確定させる物が無いので1回で送る。
+  bool quick = doorPending && reading.valid && reading.stable;
+  bool same = !isnan(lastSentStable) && fabs(reading.weight_g - lastSentStable) < SEND_DELTA_G;
+  const int sends = quick && same ? 1 : SENDS_PER_WIFI;
+
   if (bleOn) { BLE.stopScan(); BLE.end(); bleOn = false; }
   unsigned long t0 = millis();
   lastSendMs = t0;
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (!hasIp() && millis() - t0 < WIFI_CONNECT_MS) { matrixTick(millis()); delay(100); }
-  bool ok = false;
+  Serial.print("WiFi "); Serial.print(millis() - t0); Serial.println(" ms");
+  bool ok = false, doorSent = false;
   if (hasIp()) {
-    for (int i = 0; i < SENDS_PER_WIFI; i++) {
-      Reading r = freshReading();   // 2回とも安定なら Mac が重さを確定する
-      if (r.valid) reading = r;
+    for (int i = 0; i < sends; i++) {
+      if (!quick) {
+        Reading r = freshReading();   // 2回とも安定なら Mac が重さを確定する
+        if (r.valid) reading = r;
+      }
       Serial.print("weight "); Serial.print(reading.weight_g, 1); Serial.println(reading.stable ? " g stable" : " g unstable");
-      // 1回目は重さだけ、2回目に扉を付ける（取った物が確定してから扉を判定させるため）
-      bool last = i == SENDS_PER_WIFI - 1;
+      // 扉は最後の回に付ける（取った物が確定してから扉を判定させるため）
+      bool last = i == sends - 1;
       if (linkSend(++seq, millis(), reading, last ? door : noDoor, cmd)) {
         ok = true;
+        if (last) doorSent = true;
         if (reading.stable) lastSentStable = reading.weight_g;
-        if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; }
+        if (cmd.tare) { scaleTare(); cmd.tare = false; lastSentStable = NAN; quick = false; }   // 測っておいた値はもう使えない
       }
     }
   }
   lastSendOk = ok;
-  Serial.println(ok ? "sent to Mac" : "send failed");
-  if (ok) { lastOkMs = millis(); doorPending = false; takeWaiting = false; }
-  else nextTryMs = millis() + 10000;
+  Serial.print(ok ? "sent to Mac " : "send failed "); Serial.print(millis() - t0); Serial.println(" ms");
+  if (ok) {
+    lastOkMs = millis(); takeWaiting = false;
+    matrixShow(cmd.matrix, cmd.blink);   // BLE に戻るのを待たずに LED を変える
+  }
+  if (doorSent) doorPending = false;
+  if (!ok || doorPending) nextTryMs = millis() + 10000;   // 扉だけ届かなかった時も送り直す
   restartEsp();
   startBle();
 }
@@ -551,7 +565,7 @@ int  findServiceData(const uint8_t* adv, int len, uint16_t uuid, const uint8_t**
 1. `BLEDevice p = BLE.available();` が無効なら false．
 2. `uint8_t adv[62]; int n = p.advertisementData(adv, sizeof adv);`（スキャン応答が別で来る場合もあるので，来たもの全部を見る）
 3. `findServiceData(adv, n, 0xFD3D, &sd)` で，AD type `0x16` かつ先頭2バイトが `3D FD` のものを探し，その後ろをサービスデータとする．
-4. `doorDecode()` で解読．前回 `open=false` → 今回 `open=true` なら true を返す（同じ電波が約0.1秒おきに何度も届くので，状態が変わった時だけ数える）．
+4. `doorDecode()` で解読．前回 `open=false` → 今回 `open=true` なら true を返す（同じ電波が約0.1秒おきに何度も届くので，状態が変わった時だけ数える）．Wi-Fi で送っている間に閉まった「閉」は受けられないので，BLE に戻って最初の電波が「開」で，前の受信から10秒より長くたっていれば，また開いたとみなして true を返す（状態が2「開いたまま」の時は除く）．
 5. `lastSeenMs = millis()`，`raw` に16進で入れる．
 6. 電波に開閉の回数は無いので，R4が「閉→開」の回数を `openCount` に数える．
 7. 5分ごとに `BLE.stopScan(); BLE.scanForAddress(...)` でスキャンをやり直す（止まってしまう対策【実機で確認】）．
