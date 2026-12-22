@@ -27,9 +27,14 @@ function match(delta, pool, tol) {
 }
 
 function createMatcher({ db, clock, bus, settings, trayState }) {
+  // 重さがほぼ 0（ゼロ点より軽い時も含む）なら、トレイには何も無い
+  const isEmpty = (weight_g) => weight_g < settings.get('tolerance_g');
+
   function onSettled({ delta_g, weight_g, ts }) {
     const pool = delta_g < 0 ? trayState.itemsOnTray() : trayState.itemsOffTray();
-    const r = match(delta_g, pool, settings.get('tolerance_g'));
+    let r = match(delta_g, pool, settings.get('tolerance_g'));
+    // 減って空になったら、照合の結果によらず、残っていた物は全部取られた
+    if (delta_g < 0 && isEmpty(weight_g) && pool.length > r.items.length) r = { type: 'take', items: pool, error_g: null };
     const ids = r.items.map((i) => i.id);
     const row = db.trayEvents.insert({ ts: iso(ts || clock.now()), type: r.type, item_ids: ids, delta_g, weight_g, error_g: r.error_g });
     if (r.type === 'take') trayState.setOnTray(ids, false);
@@ -38,6 +43,15 @@ function createMatcher({ db, clock, bus, settings, trayState }) {
     bus.emit('tray.updated', trayState.snapshot());
     return row;
   }
-  return { onSettled, match };
+  /** 差分なしで確定した時。空なのに残っている記録だけ直す（いつ取ったか分からないので履歴には残さない） */
+  function onSteady(weight_g) {
+    if (!isEmpty(weight_g)) return;
+    const ids = trayState.itemsOnTray().map((i) => i.id);
+    if (!ids.length) return;
+    trayState.setOnTray(ids, false);
+    bus.emit('tray.updated', trayState.snapshot());
+  }
+
+  return { onSettled, onSteady, match };
 }
 module.exports = { createMatcher, match, combinations };

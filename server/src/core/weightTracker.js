@@ -8,6 +8,12 @@ function createWeightTracker({ clock, bus, settings }) {
 
   function setHandlers(h) { handlers = { ...handlers, ...h }; }
 
+  /** 差分なしで確定した時。サーバが止まっている間に取られた物を matcher に直してもらう（登録中は触らない） */
+  function steady(value) {
+    if (handlers.registration && handlers.registration.isActive()) return;
+    if (handlers.matcher) handlers.matcher.onSteady(value);
+  }
+
   function onReport(report) {
     state.lastStable = report.stable === true && report.weight_g != null;
     if (!state.lastStable) { state.candidateCount = 0; return; }
@@ -25,10 +31,10 @@ function createWeightTracker({ clock, bus, settings }) {
 
     const value = state.candidate;
     state.candidateCount = 0;
-    if (state.confirmed === null) { state.confirmed = value; return; } // 起動直後・ゼロ合わせ直後
+    if (state.confirmed === null) { state.confirmed = value; steady(value); return; } // 起動直後・ゼロ合わせ直後
 
     const delta = value - state.confirmed;
-    if (Math.abs(delta) < settings.get('tolerance_g')) { state.confirmed = value; return; }
+    if (Math.abs(delta) < settings.get('tolerance_g')) { state.confirmed = value; steady(value); return; }
     state.confirmed = value;
     const ev = { weight_g: round1(value), delta_g: round1(delta), ts: report.received_at || clock.now() };
     bus.emit('weight.settled', ev);

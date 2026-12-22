@@ -16,6 +16,11 @@
 | 発表スライド | [docs/slides/忘れ物_更新版.pptx](docs/slides/忘れ物_更新版.pptx) |
 | 生成AIとの対話履歴 | [docs/ai-log/index.html](docs/ai-log/index.html) |
 
+## トレイが空なのに「残っている」ままになる不具合を直す（2026-12-22）
+
+- 物がトレイにあるかは「重さが減った分」だけで判断していたので，サーバが止まっている間に取った物や，登録した重さと合わない減り方をした物は，トレイが空でも残っていることになっていた．
+- 重さがほぼ0（3g未満）で安定したら，トレイは空とみなして，残っている記録を消すようにした（`weightTracker.js`，`matcher.js`．実装仕様書9.2，9.3，コード仕様書9.2）．R4 のスケッチは変わらない．
+
 ## 計量ユニットU177の回路図を追加（2026-12-16）
 
 - 回路図（[docs/images/u177-wiring.png](docs/images/u177-wiring.png)）を追加した．U177のGrove端子からGrove⇔ジャンパメス変換ケーブルとオス-オスジャンパー線で，R4の5V・GND・SDA・SCLへつなぐ（はんだ不要，Qwiic端子は3.3Vなので使わない）．配線は [arduino/TESTS.md](arduino/TESTS.md) の scale-test と同じ．
