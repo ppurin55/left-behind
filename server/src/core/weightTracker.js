@@ -8,11 +8,17 @@ function createWeightTracker({ clock, bus, settings }) {
 
   function setHandlers(h) { handlers = { ...handlers, ...h }; }
 
-  /** 差分なしで確定した時。サーバが止まっている間に取られた物を matcher に直してもらう（登録中は触らない） */
-  function steady(value) {
-    if (handlers.registration && handlers.registration.isActive()) return;
-    if (handlers.matcher) handlers.matcher.onSteady(value);
+  /**
+   * 差分なしで確定した時。サーバが止まっている間に取られた物を matcher に直してもらう。
+   * 登録中は registration に渡す（ゼロ合わせの直後は、置いた物の重さが最初の確定値になることがあるため）
+   */
+  function steady(value, ts) {
+    if (handlers.registration && handlers.registration.isActive()) handlers.registration.onSettled({ weight_g: round1(value), ts });
+    else if (handlers.matcher) handlers.matcher.onSteady(value);
   }
+
+  /** 登録が時間切れの直前の値で決まった時。その値を前回値にして、同じ変化を matcher に渡さない */
+  function accept(value) { state.confirmed = value; state.candidate = null; state.candidateCount = 0; }
 
   function onReport(report) {
     state.lastStable = report.stable === true && report.weight_g != null;
@@ -31,10 +37,10 @@ function createWeightTracker({ clock, bus, settings }) {
 
     const value = state.candidate;
     state.candidateCount = 0;
-    if (state.confirmed === null) { state.confirmed = value; steady(value); return; } // 起動直後・ゼロ合わせ直後
+    if (state.confirmed === null) { state.confirmed = value; steady(value, report.received_at); return; } // 起動直後・ゼロ合わせ直後
 
     const delta = value - state.confirmed;
-    if (Math.abs(delta) < settings.get('tolerance_g')) { state.confirmed = value; steady(value); return; }
+    if (Math.abs(delta) < settings.get('tolerance_g')) { state.confirmed = value; steady(value, report.received_at); return; }
     state.confirmed = value;
     const ev = { weight_g: round1(value), delta_g: round1(delta), ts: report.received_at || clock.now() };
     bus.emit('weight.settled', ev);
@@ -42,11 +48,11 @@ function createWeightTracker({ clock, bus, settings }) {
     else if (handlers.matcher) handlers.matcher.onSettled(ev);
   }
 
-  function reset() { state.confirmed = null; state.candidate = null; state.candidateCount = 0; }
+  function reset() { state.confirmed = null; state.candidate = null; state.candidateCount = 0; state.lastStableWeight = null; }
 
   bus.on('report', onReport);
   return {
-    onReport, setHandlers, reset,
+    onReport, setHandlers, reset, accept,
     confirmed: () => state.confirmed,
     current: () => ({ stable: state.lastStable, weight_g: state.lastStableWeight }),
     _state: state,
