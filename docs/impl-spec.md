@@ -911,8 +911,8 @@ onReport(report)  // bus 'report'
 1. `report.stable !== true` か `weight_g` が無ければ `candidateCount = 0` で終わる．
 2. `candidate` があり `|weight_g − candidate| ≤ stable_g` なら `candidateCount++`，`candidate = (candidate + weight_g) / 2`．そうでなければ `candidate = weight_g, candidateCount = 1`．
 3. `candidateCount < 2` なら終わる．
-4. `confirmed === null`（起動直後）なら `confirmed = candidate` で終わる．
-5. `delta = candidate − confirmed`．`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）で終わる．
+4. `confirmed === null`（起動直後・ゼロ合わせ直後）なら `confirmed = candidate` とし，登録中でなければ `matcher.onSteady(candidate)` を呼んで終わる．
+5. `delta = candidate − confirmed`．`|delta| < tolerance_g` なら `confirmed = candidate`（ゆっくりしたずれを吸収）とし，4 と同じく `matcher.onSteady(candidate)` を呼んで終わる．
 6. `confirmed = candidate`，`bus.emit('weight.settled', { weight_g: 丸め(candidate), delta_g: 丸め(delta), ts })`．
 7. `candidateCount = 0` に戻す（同じ値で何度も出さない）．
 
@@ -942,6 +942,11 @@ return { type: delta < 0 ? 'take' : 'return', items: top.combo, error_g: round1(
 ```
 
 `onSettled()`：結果を tray_events に保存し，take なら `trayState.setOnTray(ids, false)`，return なら true．`bus.emit('tray.event', row)`．unknown の時はトレイの一覧を変えない．
+
+ただし，確定した重さが `tolerance_g` 未満（ほぼ0．マイナスも含む）ならトレイは空とみなす：
+
+- `onSettled()`：重さが減って空になったら，照合の結果によらず，トレイにあることになっている物を全部 take にする（照合と違う物まで含めた時は `error_g` は null）．
+- `onSteady(weight_g)`：差分なしで確定した時（起動直後など）に空なら，残っている記録だけを消して `tray.updated` を出す．いつ取られたか分からないので tray_events には残さず，共用の物の「誰が持ち出したか」も聞かない．
 
 物の数が20を超えると組み合わせが約1,350通りになるが，問題ない速さ（1ms未満）．
 
@@ -1204,6 +1209,9 @@ manifest.webmanifest: `{ "name": "忘れ物トレイ", "short_name": "トレイ"
 | T06 | matcher | delta −115 | take [鍵, 財布] |
 | T07 | matcher | 50g と 50g の物，delta −50 | unknown（同点） |
 | T08 | matcher | トレイに無い物の重さで delta − | unknown |
+| T53 | matcher | 50g・5.2g がトレイにある記録のまま，起動直後に −0.6 | 一覧が空になる．tray_events には残さない |
+| T54 | matcher | 同じ記録で 20 → 0.5（照合できない減り方） | take [両方] |
+| T55 | matcher | 5.2g がある記録で 4.6 → 5，安定していない 0 | 一覧は変わらない |
 | T09 | registration | start → 時間内（register_timeout_s）に +85 で安定 | 成功，items に 85g |
 | T10 | registration | 何も置かない | timeout |
 | T11 | registration | +3g | too_light |
@@ -1318,6 +1326,6 @@ R4と同じJSONを2秒ごと（`--speed` で速く）に POST し，返ってき
 | 重さの確認ページ（2026-12-16） | U177 だけのテスト用に `arduino/scale-web-test`（Wi-Fi につなぎっぱなしで2秒ごとに送る．扉は送らない）と，画面 `public/scale-test.html` を足した．画面は WS の `weight.live` で今の重さを，`weight.settled` で確定した増減を出し，ゼロ合わせは `POST /api/tare` を使う．ナビには出さない（URL を直接開く）．使い方は `arduino/TESTS.md` |
 | npm パッケージ | `@abandonware/noble` は optionalDependencies に入れない（`npm install` が止まるため）．Macで扉を受ける時だけ手で入れる．`better-sqlite3` は 12 |
 
-**テスト**: 10章の T01〜T52（T34〜T37 は削除）に，境界の確認を足して78件（2026-12-11）．すべて通る（`npm test`）．
+**テスト**: 10章の T01〜T55（T34〜T37 は削除）に，境界の確認を足して83件（2026-12-22）．すべて通る（`npm test`）．
 
 **まだ確かめていないこと**: Arduino のスケッチはこの環境でコンパイルできなかったので，初めて書き込む時にコンパイルエラーが出たら直す．特に ArduinoBLE の `advertisementData()`（1.3 以降にある関数）と，U177 のレジスタ表．
