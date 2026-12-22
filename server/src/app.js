@@ -41,7 +41,7 @@ function buildServices({ dbPath = ':memory:', clock = clockDefault, log, exec, w
   push.wire();
 
   function tick(now = clock.now()) {
-    for (const f of [registration.tick, trayState.tick, exit.tick, checkouts.tick, alerts.tick]) {
+    for (const f of [weightTracker.tick, registration.tick, trayState.tick, exit.tick, checkouts.tick, alerts.tick]) {
       try { f(now); } catch (e) { log.error('tick', e); }
     }
   }
